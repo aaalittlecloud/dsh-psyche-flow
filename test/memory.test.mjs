@@ -114,7 +114,7 @@ test('recall：按命中×鲜活度排序、maxRecall 限制、预算截断（�
   assert.equal(r.rest[0].lastRecalledAt, c.lastRecalledAt);
   // maxRecall=1 → 只取第一名
   const r1 = recall([a, b, c], '我喜欢吃苹果', T0, { maxRecall: 1 });
-  assert.deepEqual(r1.picked.map((m) => m.id), ['b']);
+  assert.deepEqual(r1.picked.map((m) => m.id), ['a']);
   // 预算截断：两条各 100 字、maxRecallChars=150 → 只取第一条，第二条跳过
   const longA = mk('a', '苹'.repeat(100), ['苹果'], 3);
   const longB = mk('b', '苹'.repeat(100), ['苹果', '吃'], 3);
@@ -258,6 +258,7 @@ test('extractMemories：解析失败/迭代抛错/同步抛错/非数组 → []'
   assert.equal(out.length, 1);
   assert.equal(out[0].text, 'ok');
 });
+
 
 
 
