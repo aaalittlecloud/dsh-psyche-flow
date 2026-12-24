@@ -813,7 +813,7 @@ test('随机事件 cron 化：匹配分钟（* * * * *）掷骰命中并应用�
     const body = await (await callRoute(registrations, `${BASE}/state?session=cron-1`, { method: 'GET' })).json();
     assert.ok(body.state.activeEffects.some((e) => e.eventId === 'cron-hit'), '命中后 activeEffects 记录事件');
     // joy 基线 0.06 + 0.10 → applyEmotionDeltas 归一：0.16/1.1 ≈ 0.1455。
-    assert.ok(body.state.emotions.joy > 0.1 && body.state.emotions.joy < 0.2, `joy 因 emotionDeltas 上升（实际 ${body.state.emotions.joy}）`);
+    assert.ok(body.state.emotions.joy > 0.14, `joy 因 emotionDeltas 上升（实际 ${body.state.emotions.joy}）`);
     assert.ok(Math.abs(body.state.sleepiness - 3) < 0.5, `sleepiness 0+3 → ≈3（实际 ${body.state.sleepiness}）`);
     assert.equal(typeof body.state.eventLastMinute['cron-hit'], 'string', 'eventLastMinute 已记录分钟闸');
 
@@ -2335,6 +2335,7 @@ test('情节记忆：/session patch episodic 与 /state 字段（budget/vividnes
     assert.ok(old.budget < fresh.budget, '30 天前预算更小');
   });
 });
+
 
 
 
