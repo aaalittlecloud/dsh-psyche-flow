@@ -15,6 +15,8 @@ import { join } from 'node:path';
 
 import { apply, inject, name as pluginName, __test } from '../index.js';
 import { timeInZone } from '../lib/schedule.mjs';
+import { coreConfigFor } from '../lib/openclaw-core.mjs';
+import { gateRelations } from '../lib/openclaw-relation.mjs';
 
 const BASE = '/api/local/dsh-psyche-flow';
 
@@ -2342,4 +2344,44 @@ test('情节记忆：/session patch episodic 与 /state 字段（budget/vividnes
 
 
 
+
+
+test('DSH multi-turn relation, repair, personality and memory switches', async () => {
+  await withCtx([{ id: 'multi-1' }], async ({ registrations }) => {
+    const configRoute = registrations.routes.find((r) => r.path === `${BASE}/config`);
+    await configRoute.fetch(new Request('http://localhost'+BASE+'/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({whitelist:['multi-1'],memory:{enabled:true,scientificEnabled:true}})}));
+    const relationRegistration = registrations.tools.find((t) => t.def.name === 'psyche_relation');
+    relationRegistration.options.when({ agent: { session: { id: 'multi-1' } } });
+    const relation = relationRegistration.def;
+    const state = async () => (await (await callRoute(registrations, `${BASE}/state?session=multi-1`)).json()).state;
+    const define = await relation.execute({ partnerId:'user', label:'朋友', event:'support', evidence:.8 });
+    assert.equal(define.ok,true);
+    const before = (await state()).relations.user;
+    await relation.execute({ partnerId:'user', event:'breach', evidence:1 });
+    const broken = (await state()).relations.user;
+    assert.ok(broken.strain > before.strain && broken.trust < before.trust);
+    await relation.execute({ partnerId:'user', event:'apology', evidence:.8 });
+    const apologized = (await state()).relations.user;
+    assert.ok(apologized.strain < broken.strain);
+    await relation.execute({ partnerId:'user', event:'restitution', evidence:.9 });
+    await relation.execute({ partnerId:'user', event:'followThrough', evidence:.9 });
+    const repaired = (await state()).relations.user;
+    assert.ok(repaired.trust > broken.trust);
+    const provider = registrations.context[0].text;
+    assert.match(provider({agent:{session:{id:'multi-1',seq:0,eventAt:()=>undefined}}}), /关系提示/);
+    await configRoute.fetch(new Request('http://localhost'+BASE+'/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({memory:{enabled:false,scientificEnabled:false}})}));
+    const disabled = (await (await callRoute(registrations, `${BASE}/config`)).json()).config.memory;
+    assert.equal(disabled.enabled,false); assert.equal(disabled.scientificEnabled,false);
+  });
+});
+
+
+
+test('人格动态影响：同一负面评价在 reactive 与 resilient 上产生不同关系威胁', () => {
+  const appraisal = { relevance: 1, goalImpact: -.7, certainty: .9, control: .35, agency: 'other', unexpectedness: .2 };
+  const reactive = gateRelations([{ op:'event', partnerId:'u', eventType:'breach', intensity:1, appraisal }], {}, 'u', Date.now(), { personality: coreConfigFor({profile:'reactive'}).personality });
+  const resilient = gateRelations([{ op:'event', partnerId:'u', eventType:'breach', intensity:1, appraisal }], {}, 'u', Date.now(), { personality: coreConfigFor({profile:'resilient'}).personality });
+  assert.notDeepEqual(reactive.deltas, resilient.deltas);
+  assert.ok(reactive.relations.u.strain >= resilient.relations.u.strain);
+});
 

@@ -312,7 +312,7 @@ test('defaultSessionState：§3 字段完整、updatedAt/sleepinessAt 同一时�
   assert.deepEqual(Object.keys(s).sort(), [
     'activeEffects', 'dayDraft', 'dayISO', 'emotionCategories', 'emotions', 'episodes', 'episodic',
     'eventLastHit', 'eventLastMinute', 'injectionEnabled', 'lastCompressDayISO', 'lastMoodUpdate',
-    'lastRecallAt', 'memories', 'relations', 'memoryQuotaUsed', 'memoryQuotaUsedDay', 'moodHistory', 'persona',
+    'lastRecallAt', 'memories', 'relations', 'activePartnerId', 'memoryQuotaUsed', 'memoryQuotaUsedDay', 'moodHistory', 'persona',
     'personaEnabled', 'randomEvents', 'randomEventsEnabled', 'scheduleItems', 'scheduleTypes', 'sessionId',
     'sleepiness', 'sleepinessAt', 'sleepinessCfg', 'updatedAt', 'version',
   ].sort());
@@ -618,4 +618,5 @@ test('saveSessionState / loadSessionState：往返与 sessionId 回填', () => {
   assert.equal(loaded.scheduleTypes.length, 7);
   assert.equal(loaded.sessionId, 'a/b 会话');
 });
+
 
