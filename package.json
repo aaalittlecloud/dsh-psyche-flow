@@ -1,6 +1,6 @@
 {
   "name": "dsh-psyche-flow",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Scientific emotional state, relationship and memory core for DeepSeek Harness.",
   "type": "module",
   "main": "index.js",
@@ -21,6 +21,7 @@
     "cordis.patch.yml",
     "locale",
     "icon.svg",
+    "docs",
     "README.md",
     "LICENSE"
   ],
@@ -28,7 +29,7 @@
     "dsh": ">=0.2.0"
   },
   "scripts": {
-    "test": "node --test test/config.test.mjs test/schedule.test.mjs test/emotions.test.mjs test/energy.test.mjs test/events.test.mjs test/memory.test.mjs test/budget.test.mjs test/host.test.mjs test/scientific-memory.test.mjs"
+    "test": "node --test test/schedule.test.mjs test/memory.test.mjs test/scientific-memory.test.mjs test/scientific.test.mjs test/canonical.test.mjs"
   },
   "keywords": [
     "dsh",

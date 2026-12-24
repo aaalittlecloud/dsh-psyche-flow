@@ -253,8 +253,8 @@ test('todayItems：date 仅当天、weekday 按星期、不混入其他 weekday�
   assert.equal(out.weekdayName, '周二');
   // 只收：今天 date 的体检（10:00 已结束）+ 周二晚饭（18:30 未开始）；按 start 排序
   assert.deepEqual(out.items, [
-    { id: 'checkup', title: '体检', date: '2026-12-01', start: '10:00', end: '11:00', type: 'normal', note: '', active: false },
-    { id: 'dinner', title: '晚饭', weekday: 2, start: '18:30', end: '19:00', type: 'normal', note: '', active: false },
+    { id: 'checkup', title: '体检', date: '2026-12-01', start: '10:00', end: '11:00', type: 'normal', kind: 'rest', intensity: 1, note: '', active: false },
+    { id: 'dinner', title: '晚饭', weekday: 2, start: '18:30', end: '19:00', type: 'normal', kind: 'rest', intensity: 1, note: '', active: false },
   ]);
   // 纯函数：不修改入参
   const snapshot = JSON.parse(JSON.stringify(items));

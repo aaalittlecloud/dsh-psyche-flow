@@ -2,16 +2,20 @@
 
 **English** · [中文](README.zh-CN.md)
 
-The DeepSeek Harness port of PsycheFlow. It maintains persona, eight-emotion affect, two-process sleep, output friction, schedules, relationship evolution and local memory for whitelisted sessions, then injects a bounded state snapshot into the next prompt.
+The DeepSeek Harness port of PsycheFlow. It maintains persona, the OpenClaw-compatible eight-dimensional Plutchik affect core, two-process sleep pressure, friction, schedules, relationship evolution and local memory for whitelisted sessions, then injects a bounded state snapshot into the next prompt. DSH keeps its host routes and memory features while routing core state through the same single-transition Bridge facade used by OpenClaw.
 
 ## Features
 
 - Pure state core and time progression.
-- `psyche_appraise` for cognitive appraisal events.
-- `psyche_relation` for trust, closeness, strain, breach, apology, restitution and follow-through.
+- OpenClaw-compatible Core + Bridge semantics with independent affect intensities, Big Five modulation, appraisal, relationship gates, allostatic load, sleep state and friction.
+- Unified `psyche_report` for appraisal, affect, stress, regulation and relationship events.
 - Two local memory tiers with scientific retrieval scoring and episodic compression.
 - Relationship expression cues that respond to trust, closeness, strain and attachment orientation.
 - Schedules, random events, sleepiness, session whitelist and `/psyche` command.
+- OpenClaw capabilities are also available through unified `psyche_schedule`, `psyche_event`, `psyche_config`, `psyche_report`, and `psyche_state_reset`, plus trace/replay, host signals, output metering, schedule `kind/intensity`, historical rate intervals, per-session overrides, and sender admission.
+- The core accepts the complete bundled OpenClaw persona table and custom Big Five vectors. New installations use the OpenClaw weekday sleep and meal schedule and its three default random events.
+
+The scientific part of session state uses the OpenClaw canonical structure `core`, `bridge` and `lastOutput`, with host metadata stored alongside it. Legacy affect, energy and automatic write-back fields have been removed. Export data before upgrading and initialize sessions again.
 
 ## Memory switches
 

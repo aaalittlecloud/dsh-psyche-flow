@@ -2,16 +2,20 @@
 
 [English](README.md) · **中文**
 
-将 PsycheFlow 的状态内核移植到 DeepSeek Harness。插件为白名单会话维护人格、八类情绪、双过程睡眠、输出压力、日程、关系演化和本地记忆，并把有界状态快照注入下一轮提示词。
+将 PsycheFlow 的状态内核移植到 DeepSeek Harness。插件为白名单会话维护人格、OpenClaw 同源的八维 Plutchik 情绪、双过程睡眠压力、摩擦度、日程、关系演化和本地记忆，并把有界状态快照注入下一轮提示词。DSH 的宿主路由和记忆能力保留，内核状态统一经过 OpenClaw Bridge 的单次 transition 推进。
 
 ## 当前功能
 
 - 纯状态内核和时间推进。
-- 认知评价工具 `psyche_appraise`。
-- 关系工具 `psyche_relation`，支持信任、亲密、压力、失约、道歉、补偿和履约。
+- 与 OpenClaw 版本一致的 Core + Bridge 内核：独立情绪强度、Big Five 人格调制、认知评价、关系闸门、allostatic load、睡眠状态和摩擦度。
+- 统一报告工具 `psyche_report`，支持认知评价、情绪、压力、调节和关系事件。
 - 两级本地记忆，支持科学召回评分和情节记忆。
 - 关系表达提示会随信任、亲密度、压力和依恋倾向变化。
 - 日程、随机事件、困倦、会话白名单和 `/psyche` 指令。
+- OpenClaw 能力：统一 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset`，以及 trace/replay、host signals、输出计量、日程 `kind/intensity`、历史 rate intervals、per-session overrides 和 sender admission。
+- 核心人格支持 OpenClaw 随附的完整人格表和自定义 Big Five 向量。新安装默认使用 OpenClaw 的工作日睡眠、三餐日程和三个默认随机事件。
+
+会话状态的科学内核只保留 OpenClaw canonical 结构 `core`、`bridge` 和 `lastOutput`，宿主元数据另存于会话状态。旧情绪、能量和自动回写字段已经移除，升级前请导出并重新初始化会话状态。
 
 ## 记忆开关
 

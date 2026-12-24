@@ -2,6 +2,29 @@
 
 The DSH adapter is in `index.js`. State transition and relationship logic are in `lib/`. These modules are deterministic for the same state, timestamp, configuration and events.
 
+## OpenClaw core alignment
+
+DSH now reuses the OpenClaw-compatible `Core + Bridge`. Each transition calls `advance()` once. The bridge owns appraisal, affect deltas, relationship events, sleep state, schedule activity, allostatic load, PRC/zeitgeber and display-only sleep masking. Renderers consume that snapshot and do not re-step the scientific state.
+
+Scientific affect has eight independent intensity keys: `joy`, `trust`, `fear`, `surprise`, `sadness`, `disgust`, `anger` and `anticipation`. They are not normalized to a unit sum and the legacy `calm`/`contempt` pair is not used as a core dimension. Legacy fields have been removed from the API and state store.
+
+The persisted session stores `core` for logits, Process-S pressure `S`, friction and time anchors. `bridge` stores relationship and runtime ledgers. `lastOutput` is the frozen snapshot shared by renderers and diagnostics.
+
+The upgrade path does not migrate legacy affect distributions or event fields. Export data and initialize sessions again. Random events use `emotionDelta` directly.
+
+The core personality accepts every id in the bundled OpenClaw persona table, including literary and AI character presets, plus a complete custom Big Five vector. Unknown ids fall back to `moderate` during configuration sanitization. The default schedule contains weekday sleep and meal windows, and the default random events are `good-sleep`, `nightmare` and `small-joy` with the OpenClaw values.
+
+## Remaining differences from OpenClaw
+
+These are host integration differences and do not change the scientific core.
+
+- DSH integrates through Cordis, HTTP routes and its settings panel. OpenClaw integrates through its native plugin API, hooks, commands and CLI.
+- DSH retains local fragment memory, episodic memory and chat search, while registering the same five aggregate tools as OpenClaw: `psyche_schedule`, `psyche_event`, `psyche_config`, `psyche_report`, and `psyche_state_reset`. OpenClaw provides those names through its native registry.
+- DSH accepts canonical schedule `kind` and `intensity` and keeps the host `type` label for presentation. Time progression generates OpenClaw-style historical rate intervals and PRC cue onset.
+- DSH now includes trace replay, host signals, sender provenance, voice/sticker/media output rates, per-session core overrides, age modulation, initial sleepiness and assistant run deduplication.
+- DSH manages its whitelist in the plugin panel. `trustHostSender` only applies when the host marks input as `external_user` and supplies a sender id. It does not replace host identity validation.
+- The `/psyche` command supports `status`, `mood`, `verbose`, `schedule`, `diagnostics`, `trace`, `replay`, `reset core`, `mood reset`, `off`, `on` and `auto`.
+
 ## Prompt injection
 
 Only whitelisted sessions receive a bounded state block. It includes persona, affect, sleep pressure, schedule, relationship cues and recalled memory. State is stored locally and refreshed on the next prompt build.
@@ -12,7 +35,7 @@ Only whitelisted sessions receive a bounded state block. It includes persona, af
 
 ## Appraisal and relationships
 
-`psyche_appraise` converts goal impact, relevance, certainty, control and agency into bounded affect events. Personality changes perceived control of adverse events. `psyche_relation` evolves trust, closeness and strain. Support buffers negative affect. Breach, conflict and rejection create repair targets. Apology, restitution and follow-through address them in separate stages.
+`psyche_report` converts goal impact, relevance, certainty, control and agency into bounded affect events, and can also advance stress, regulation and relationship events. Personality changes perceived control of adverse events. Support buffers negative affect. Breach, conflict and rejection create repair targets. Apology, restitution and follow-through address them in separate stages.
 
 ## Scientific boundary
 

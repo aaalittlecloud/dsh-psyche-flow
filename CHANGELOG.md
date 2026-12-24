@@ -1,5 +1,17 @@
 # 更新日志（Changelog）
 
+## 1.2.0 — 2026-12-24
+
+- DSH 直接采用 OpenClaw Core + Bridge 单次 transition。会话状态统一为 `core`、`bridge` 和 `lastOutput`。
+- 彻底移除旧的情绪分布、困倦速率、旧事件字段和自动 LLM 情绪回写机制。
+- 随机事件直接使用 canonical `emotionDelta`，渲染层只读取冻结 transition snapshot。
+- 面板、配置接口和参考文档同步到 canonical 结构。升级不会迁移旧状态，请先导出并重新初始化会话。
+- 迁入 OpenClaw 剩余宿主能力：trace/replay、统一 report/reset、host signals、输出计量、日程 kind/intensity 与历史 rate intervals、PRC cue onset、年龄调制、初始困倦度、per-session overrides、sender admission 和 assistant run 去重。
+- 对齐 OpenClaw 默认工作日日程、三餐和三个默认随机事件。
+- 迁入完整人格表、自定义 Big Five 向量和 canonical 配置字段校验。
+- `/psyche` 增加 trace、replay、diagnostics、reset core 和 mood reset 等运维指令。
+- 统一配置工具接受 OpenClaw 的 `personality`、`dynamics`、`affect`、`sleep`、`friction` 和 `initialSleepiness` 字段。
+
 ## 1.0.0 — 2026-12-02（正式发布）
 
 首个正式版本。核心能力：

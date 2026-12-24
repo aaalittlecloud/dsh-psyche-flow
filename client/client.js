@@ -114,12 +114,22 @@ window.__ModuleLoader__.load({
     }
 
     /** V2 emotion system: the eight categories in canonical order. */
-    const EMOTION_IDS = ['joy', 'sadness', 'anger', 'calm', 'fear', 'disgust', 'surprise', 'contempt']
+    const EMOTION_IDS = ['joy', 'trust', 'fear', 'surprise', 'sadness', 'disgust', 'anger', 'anticipation']
+    const SCIENTIFIC_EMOTION_NAMES = {
+      joy: ['愉悦', 'Joy'], trust: ['信任', 'Trust'], fear: ['恐惧', 'Fear'], surprise: ['惊讶', 'Surprise'],
+      sadness: ['悲伤', 'Sadness'], disgust: ['厌恶', 'Disgust'], anger: ['愤怒', 'Anger'], anticipation: ['期待', 'Anticipation'],
+    }
 
     /** Localized display name for one emotion id. */
     function emotionName(copy, id) {
       const index = EMOTION_IDS.indexOf(id)
-      return index >= 0 ? copy.emotionNames[index] : id
+      return index >= 0 ? (SCIENTIFIC_EMOTION_NAMES[id]?.[0] ?? id) : id
+    }
+
+    function scientificEmotionName(id) {
+      const pair = SCIENTIFIC_EMOTION_NAMES[id]
+      const language = typeof navigator === 'object' && typeof navigator.language === 'string' ? navigator.language : 'en'
+      return pair ? (language.toLowerCase().startsWith('zh') ? pair[0] : pair[1]) : id
     }
 
     /** Compact relative time for the "last mood update" line. */
@@ -215,10 +225,9 @@ window.__ModuleLoader__.load({
 
     /** Seven slider percentages (calm excluded — it fills the remainder). */
     function toEmotionForm(st) {
-      const src = st !== null && typeof st === 'object' && st.emotions !== null && typeof st.emotions === 'object' ? st.emotions : {}
+      const src = st !== null && typeof st === 'object' && st.lastOutput?.intensities !== null && typeof st.lastOutput?.intensities === 'object' ? st.lastOutput.intensities : {}
       const form = {}
       for (const id of EMOTION_IDS) {
-        if (id === 'calm') continue
         const v = Number(src[id])
         form[id] = String(Math.round(clamp(Number.isFinite(v) ? v : 0, 0, 1) * 100))
       }
@@ -227,7 +236,7 @@ window.__ModuleLoader__.load({
 
     function toEventDraft(ev) {
       const source = ev !== null && typeof ev === 'object' ? ev : {}
-      const deltas = source.emotionDeltas !== null && typeof source.emotionDeltas === 'object' && !Array.isArray(source.emotionDeltas) ? source.emotionDeltas : {}
+      const deltas = source.emotionDelta !== null && typeof source.emotionDelta === 'object' && !Array.isArray(source.emotionDelta) ? source.emotionDelta : {}
       return {
         id: typeof source.id === 'string' && source.id !== '' ? source.id : newId(),
         name: typeof source.name === 'string' ? source.name : '',
@@ -237,9 +246,8 @@ window.__ModuleLoader__.load({
         probability: String(source.probability ?? 0.5),
         cooldownDays: String(source.cooldownDays ?? 1),
         durationMinutes: String(source.durationMinutes ?? 60),
-        // The host stores sleepinessDelta directly (positive = sleepier).
         sleepinessDelta: String(Number(source.sleepinessDelta) || 0),
-        // emotionDeltas is stored as fractions (−0.5..0.5); the editor uses
+        // emotionDelta is stored as canonical fractions. The editor uses
         // percentage points (−50..50), so seeding converts, no sign flip.
         emotionRows: Object.keys(deltas).map((id) => ({ id, delta: String(Math.round((Number(deltas[id]) || 0) * 100)) })),
       }
@@ -258,7 +266,6 @@ window.__ModuleLoader__.load({
         injectionPreviewTitle: '注入预览',
         previewEmpty: '该会话暂无注入（刚启用或尚未对话时为空）。',
         previewMeta: (n, budget, time) => `${n} 字 · 预算 ${budget} · 时间 ${time}`,
-        moodHistoryTitle: '心情历史',
         eventPreviewTitle: '掷骰预告',
         eventPreviewOff: '随机事件已关闭。',
         eventPreviewEmpty: '未来 24 小时无匹配。',
@@ -480,7 +487,6 @@ window.__ModuleLoader__.load({
         injectionPreviewTitle: 'Injection preview',
         previewEmpty: 'No injection for this session yet (it appears after the first turn).',
         previewMeta: (n, budget, time) => `${n} chars · budget ${budget} · ${time}`,
-        moodHistoryTitle: 'Mood history',
         eventPreviewTitle: 'Dice roll preview',
         eventPreviewOff: 'Random events are disabled.',
         eventPreviewEmpty: 'No matches in the next 24 hours.',
@@ -977,7 +983,6 @@ window.__ModuleLoader__.load({
           h(Field, { label: copy.evCronProbability }, h('input', { name: `pf-ev-prob-${props.index}`, className: 'pf-cfg__inp', type: 'number', min: 0, max: 1, step: 0.05, value: event.probability, onChange: set('probability') })),
           h(Field, { label: copy.evCooldown }, h('input', { name: `pf-ev-cool-${props.index}`, className: 'pf-cfg__inp', type: 'number', min: 0, max: 30, step: 1, value: event.cooldownDays, onChange: set('cooldownDays') })),
           h(Field, { label: copy.evDuration }, h('input', { name: `pf-ev-dur-${props.index}`, className: 'pf-cfg__inp', type: 'number', min: 1, max: 1440, step: 5, value: event.durationMinutes, onChange: set('durationMinutes') })),
-          h(Field, { label: copy.evSleepinessDelta }, h('input', { name: `pf-ev-sl-${props.index}`, className: 'pf-cfg__inp', type: 'number', min: -50, max: 50, step: 1, value: event.sleepinessDelta, onChange: set('sleepinessDelta') })),
         ),
         h('div', { className: 'pf-cfg__emots' },
           h('span', { className: 'pf-cfg__emotsLabel' }, copy.evEmotions),
@@ -1132,7 +1137,6 @@ window.__ModuleLoader__.load({
       const [sessions, setSessions] = useState([])
       const [state, setState] = useState(null)
       const [diagnostics, setDiagnostics] = useState({ toolLog: [], errors: [] })
-      const [moodHistory, setMoodHistory] = useState([])
       const [eventPreview, setEventPreview] = useState(null)
       const [memories, setMemories] = useState([])
       const [episodes, setEpisodes] = useState([])
@@ -1240,7 +1244,6 @@ window.__ModuleLoader__.load({
           setToday(body.today !== null && typeof body.today === 'object' ? body.today : null)
           setNow(body.now !== null && typeof body.now === 'object' ? body.now : null)
           setDiagnostics(body.diagnostics !== null && typeof body.diagnostics === 'object' ? body.diagnostics : { toolLog: [], errors: [] })
-          setMoodHistory(Array.isArray(body.moodHistory) ? body.moodHistory.slice(0, 10) : [])
           setEventPreview(body.eventPreview !== null && typeof body.eventPreview === 'object' ? body.eventPreview : null)
           setMemories(Array.isArray(body.state?.memories) ? body.state.memories : [])
           setEpisodes(Array.isArray(body.state?.episodes) ? body.state.episodes : [])
@@ -1249,8 +1252,8 @@ window.__ModuleLoader__.load({
             setEvRequiredAttempted(false)
           }
           if (initial || d.energy !== true) {
-            setEnergyForm(toEnergyForm(body.state?.sleepinessCfg))
-            setActRateForm(toActRateForm(body.state?.scheduleTypes))
+            setEnergyForm(toEnergyForm(null))
+            setActRateForm(toActRateForm(null))
           }
           if (initial || d.session !== true) setSessionForm(toSessionForm(body.state))
           if (initial || d.emotions !== true) setEmotionForm(toEmotionForm(body.state))
@@ -1258,7 +1261,7 @@ window.__ModuleLoader__.load({
             const rawPersona = typeof body.state?.persona === 'string' ? body.state.persona : ''
             setPersonaForm(rawPersona)
           }
-          if (initial || d.decay !== true) setDecayForm(toDecayForm(body.state?.emotionCategories))
+          if (initial || d.decay !== true) setDecayForm(toDecayForm(null))
         }
       }
 
@@ -1478,7 +1481,6 @@ window.__ModuleLoader__.load({
           setNow(fresh.now !== null && typeof fresh.now === 'object' ? fresh.now : null)
           updateSessions(Array.isArray(fresh.sessions) ? fresh.sessions : [])
           setDiagnostics(fresh.diagnostics !== null && typeof fresh.diagnostics === 'object' ? fresh.diagnostics : { toolLog: [], errors: [] })
-          setMoodHistory(Array.isArray(fresh.moodHistory) ? fresh.moodHistory.slice(0, 10) : [])
           setEventPreview(fresh.eventPreview !== null && typeof fresh.eventPreview === 'object' ? fresh.eventPreview : null)
           setMemories(Array.isArray(fresh.state?.memories) ? fresh.state.memories : [])
           setEpisodes(Array.isArray(fresh.state?.episodes) ? fresh.state.episodes : [])
@@ -1511,22 +1513,22 @@ window.__ModuleLoader__.load({
             if (cached.energy !== undefined) {
               if (cached.energy.cfg !== undefined) {
                 setEnergyForm({ ...cached.energy.cfg })
-                setActRateForm(cached.energy.act !== undefined ? { ...cached.energy.act } : toActRateForm(fresh.state?.scheduleTypes))
+                setActRateForm(cached.energy.act !== undefined ? { ...cached.energy.act } : toActRateForm(null))
               } else {
                 setEnergyForm({ ...cached.energy })
-                setActRateForm(toActRateForm(fresh.state?.scheduleTypes))
+                setActRateForm(toActRateForm(null))
               }
               markDirty('energy', true)
             } else {
-              setEnergyForm(toEnergyForm(fresh.state?.sleepinessCfg))
-              setActRateForm(toActRateForm(fresh.state?.scheduleTypes))
+              setEnergyForm(toEnergyForm(null))
+              setActRateForm(toActRateForm(null))
               markDirty('energy', false)
             }
             if (cached.decay !== undefined) {
               setDecayForm({ ...cached.decay })
               markDirty('decay', true)
             } else {
-              setDecayForm(toDecayForm(fresh.state?.emotionCategories))
+              setDecayForm(toDecayForm(null))
               markDirty('decay', false)
             }
             if (cached.events !== undefined) {
@@ -1542,9 +1544,9 @@ window.__ModuleLoader__.load({
             setSessionForm(toSessionForm(fresh.state))
             setEmotionForm(toEmotionForm(fresh.state))
             setPersonaForm(typeof fresh.state?.persona === 'string' ? fresh.state.persona : '')
-            setEnergyForm(toEnergyForm(fresh.state?.sleepinessCfg))
-            setActRateForm(toActRateForm(fresh.state?.scheduleTypes))
-            setDecayForm(toDecayForm(fresh.state?.emotionCategories))
+            setEnergyForm(toEnergyForm(null))
+            setActRateForm(toActRateForm(null))
+            setDecayForm(toDecayForm(null))
             setEventDraft(Array.isArray(fresh.state?.randomEvents) ? fresh.state.randomEvents.map(toEventDraft) : [])
             setEvRequiredAttempted(false)
             markDirty('session', false)
@@ -1563,92 +1565,14 @@ window.__ModuleLoader__.load({
       }
 
       const saveSleepiness = async () => {
-        const id = selectedRef.current
-        if (!dirtyRef.current.session && !dirtyRef.current.energy) return
-        if (id === '') {
-          setMsgs((m) => ({ ...m, sleep: { ok: '', err: t().noState } }))
-          return
-        }
-        setBusy((b) => ({ ...b, sleep: true }))
-        setMsgs((m) => ({ ...m, sleep: { ok: '', err: '' } }))
-        try {
-          const patch = {}
-          if (dirtyRef.current.session === true) patch.sleepiness = toNum(sessionForm.sleepiness, 0, 0, 100)
-          if (dirtyRef.current.energy === true) {
-            patch.sleepinessCfg = {
-              drainPerReplyChar: toNum(energyForm.drainPerReplyChar, 0.01, 0, 1),
-              idlePerHour: toNum(energyForm.idlePerHour, 0.5, 0, 20),
-            }
-            patch.scheduleTypes = ACT_RATE_IDS.map((id) => ({ id, sleepinessPerHour: toNum(actRateForm[id], ACT_RATE_FALLBACK[id], -20, 20) }))
-          }
-          await api('/session', { method: 'POST', body: JSON.stringify({ sessionId: id, patch }) })
-          const stash = sessionDraftsRef.current.get(id)
-          if (stash !== undefined) {
-            delete stash.sleepiness
-            delete stash.energy
-          }
-          markDirty('session', false)
-          markDirty('energy', false)
-          await refresh()
-          setMsgs((m) => ({ ...m, sleep: { ok: t().saved, err: '' } }))
-        } catch (cause) {
-          setMsgs((m) => ({ ...m, sleep: { ok: '', err: localizeError(cause) } }))
-        } finally {
-          setBusy((b) => ({ ...b, sleep: false }))
-        }
+        setMsgs((m) => ({ ...m, sleep: { ok: '', err: '困倦与情绪由科学内核自动推进，面板不再提供旧式手工速率。' } }))
       }
 
       const saveEmotions = () => {
-        const id = selectedRef.current
-        if (id === '') return
-        run('emo', async () => {
-          let sum = 0
-          const emotions = {}
-          for (const eid of EMOTION_IDS) {
-            if (eid === 'calm') continue
-            // Slider percentages become fractions; calm fills the rest.
-            const pct = toNum(emotionForm[eid], 0, 0, 100)
-            emotions[eid] = pct / 100
-            sum += pct
-          }
-          if (sum > 100) return { err: t().emotionSumError }
-          emotions.calm = Math.max(0, 100 - sum) / 100
-          await api('/session', { method: 'POST', body: JSON.stringify({ sessionId: id, patch: { emotions } }) })
-          const stash = sessionDraftsRef.current.get(id)
-          if (stash !== undefined) delete stash.emotions
-          markDirty('emotions', false)
-          await refresh()
-        })
+        setMsgs((m) => ({ ...m, emo: { ok: '', err: '情绪强度由 Bridge transition 产生。请使用评价或关系工具记录事件。' } }))
       }
 
-      const resetEmotions = () => {
-        const id = selectedRef.current
-        if (id === '') return
-        run('emo', async () => {
-          // Baselines come from the session's emotion categories (falling
-          // back to the config template); a missing set yields zeros and
-          // the host re-normalizes.
-          const categories = Array.isArray(state?.emotionCategories) && state.emotionCategories.length > 0
-            ? state.emotionCategories
-            : (Array.isArray(config?.emotions?.categories) ? config.emotions.categories : [])
-          const emotions = {}
-          for (const eid of EMOTION_IDS) {
-            const cat = categories.find((c) => c.id === eid)
-            const base = cat !== undefined ? Number(cat.baseline) : 0
-            emotions[eid] = Number.isFinite(base) ? clamp(base, 0, 1) : 0
-          }
-          await api('/session', { method: 'POST', body: JSON.stringify({ sessionId: id, patch: { emotions, sleepiness: 0 } }) })
-          const stash = sessionDraftsRef.current.get(id)
-          if (stash !== undefined) {
-            delete stash.emotions
-            delete stash.sleepiness
-          }
-          markDirty('emotions', false)
-          setSessionForm({ sleepiness: '0' })
-          markDirty('session', false)
-          await refresh()
-        })
-      }
+      const resetEmotions = saveEmotions
 
       const savePersona = () => {
         const id = selectedRef.current
@@ -1806,16 +1730,7 @@ window.__ModuleLoader__.load({
       }
 
       const saveDecay = () => {
-        const id = selectedRef.current
-        if (id === '') return
-        run('decay', async () => {
-          const categories = EMOTION_IDS.filter((id) => id !== 'calm').map((cat) => ({ id: cat, halfLifeHours: toNum(decayForm[cat], DEFAULT_HALF_LIFE[cat], 0.1, 720) }))
-          await api('/session', { method: 'POST', body: JSON.stringify({ sessionId: id, patch: { emotionCategories: categories } }) })
-          const stash = sessionDraftsRef.current.get(id)
-          if (stash !== undefined) delete stash.decay
-          markDirty('decay', false)
-          await refresh()
-        })
+        setMsgs((m) => ({ ...m, decay: { ok: '', err: '情绪衰减参数属于 canonical core 配置。' } }))
       }
 
       /* ------------------------------------------------------- ④ energy */
@@ -1922,7 +1837,7 @@ window.__ModuleLoader__.load({
             cooldownDays: toNum(e.cooldownDays, 1, 0, 30),
             durationMinutes: toNum(e.durationMinutes, 60, 1, 1440),
             sleepinessDelta: toNum(e.sleepinessDelta, 0, -50, 50),
-            emotionDeltas: deltas,
+            emotionDelta: deltas,
           })
         }
         run('ev', async () => {
@@ -1943,38 +1858,28 @@ window.__ModuleLoader__.load({
       const copy = t()
       const hasConfig = config !== null
       const whitelist = hasConfig && Array.isArray(config.whitelist) ? config.whitelist : []
-      const sleepiness = Math.round(clamp(state !== null && typeof state.sleepiness === 'number' ? state.sleepiness : 0, 0, 100))
-      const emotions = state !== null && state.emotions !== null && typeof state.emotions === 'object' ? state.emotions : {}
+      const emotions = state?.lastOutput?.intensities && typeof state.lastOutput.intensities === 'object' ? state.lastOutput.intensities : {}
+      const sleepiness = Math.round(clamp(Number(state?.lastOutput?.sleepiness) || 0, 0, 100))
+      const emotionIdsForDisplay = EMOTION_IDS
       let topEmotionId = ''
       let topEmotionValue = -1
-      for (const id of EMOTION_IDS) {
+      for (const id of emotionIdsForDisplay) {
         const v = Number(emotions[id])
         if (Number.isFinite(v) && v > topEmotionValue) { topEmotionValue = v; topEmotionId = id }
       }
       const topPercent = topEmotionId !== '' ? Math.round(clamp(topEmotionValue, 0, 1) * 100) : null
-      const moodUpdateInfo = state !== null && state.lastMoodUpdate !== null && typeof state.lastMoodUpdate === 'object' ? state.lastMoodUpdate : null
+      const displayEmotionName = scientificEmotionName
+      const moodUpdateInfo = null
       const moodUpdateAt = moodUpdateInfo !== null ? Number(moodUpdateInfo.at) : 0
       const moodUpdateText = state === null
         ? ''
         : !Number.isFinite(moodUpdateAt) || moodUpdateAt <= 0
           ? copy.moodUpdate(copy.moodUpdateNone, '')
           : copy.moodUpdate(relativeTime(moodUpdateAt, copy), typeof moodUpdateInfo.reason === 'string' ? moodUpdateInfo.reason : '')
-      const emotionSliderSum = EMOTION_IDS.filter((id) => id !== 'calm').reduce((s, id) => s + Math.round(toNum(emotionForm[id], 0, 0, 100)), 0)
-      const calmRemainder = Math.max(0, 100 - emotionSliderSum)
-      const todayItems = today !== null && Array.isArray(today.items) ? today.items : []
+            const todayItems = today !== null && Array.isArray(today.items) ? today.items : []
       // {id:name} for schedule-type tags: host config only (the host always
       // ships localized names, so no client-side fallback is needed).
-      const scheduleTypeNames = (() => {
-        const map = {}
-        if (hasConfig && Array.isArray(config.scheduleTypes)) {
-          for (const t of config.scheduleTypes) {
-            if (t !== null && typeof t === 'object' && typeof t.id === 'string' && typeof t.name === 'string' && t.name !== '') {
-              map[t.id] = t.name
-            }
-          }
-        }
-        return map
-      })()
+      const scheduleTypeNames = {}
       const hasNow = now !== null && typeof now.hhmm === 'string' && now.hhmm !== ''
       const activeItem = now !== null && now.active !== null && typeof now.active === 'object' ? now.active : null
       const isActiveItem = (item) => {
@@ -2119,73 +2024,16 @@ window.__ModuleLoader__.load({
             ? h('p', { className: 'pf-cfg__hint' }, copy.noState)
             : [
                 h('div', { key: 'primary', className: 'pf-cfg__statusHead' },
-                  h('span', { className: 'pf-cfg__mood' }, topEmotionId === '' ? '—' : emotionName(copy, topEmotionId)),
+                  h('span', { className: 'pf-cfg__mood' }, topEmotionId === '' ? '—' : displayEmotionName(topEmotionId)),
                   h('span', { className: 'pf-cfg__moodLabel' }, topPercent === null ? '' : `${copy.primaryEmotionLabel} · ${topPercent}%`),
                 ),
-                EMOTION_IDS.map((id) => {
+                emotionIdsForDisplay.map((id) => {
                   const v = Number(emotions[id])
-                  return h(Bar, { key: id, name: emotionName(copy, id), value: Math.round(clamp((Number.isFinite(v) ? v : 0), 0, 1) * 100), label: '%' })
+                  return h(Bar, { key: id, name: displayEmotionName(id), value: Math.round(clamp((Number.isFinite(v) ? v : 0), 0, 1) * 100), label: '%' })
                 }),
                 h(Bar, { key: 'energyBar', name: copy.energyPrefix, value: sleepiness, label: energyLabelOf(copy, sleepiness) }),
                 h('p', { key: 'moodUpdate', className: 'pf-cfg__hint' }, moodUpdateText),
-                moodHistory.length > 0 ? h('div', { key: 'moodHistory', className: 'pf-cfg__moodHist' },
-                  h('span', { className: 'pf-cfg__moodHistTitle' }, copy.moodHistoryTitle),
-                  moodHistory.map((row, i) => h('div', { key: `${row.at}-${i}`, className: 'pf-cfg__moodHistRow' }, `${fmtMdHm(row.at)}${typeof row.reason === 'string' && row.reason !== '' ? ` · ${row.reason}` : ''}`)),
-                ) : null,
-                h('details', { key: 'sleepiness', className: 'pf-cfg__details' },
-                  h('summary', null, copy.sleepinessTitle),
-                  h('div', { className: 'pf-cfg__detailsBody' },
-                    h('div', { key: 'tweak', className: 'pf-cfg__grid' },
-                      h(Field, { label: copy.energyAdjust },
-                        h('input', { name: 'pf-sess-sleepiness', className: 'pf-cfg__inp', type: 'number', min: 0, max: 100, step: 1, value: sessionForm.sleepiness, onChange: (e) => { setSessionForm({ ...sessionForm, sleepiness: e.target.value }); markDirty('session', true) } }),
-                      ),
-                      h(Field, { label: copy.fieldDrain },
-                        h('input', { name: 'pf-en-drain', className: 'pf-cfg__inp', type: 'number', min: 0, max: 1, step: 0.001, value: energyForm.drainPerReplyChar, onChange: (e) => { setEnergyForm({ ...energyForm, drainPerReplyChar: e.target.value }); markDirty('energy', true) } }),
-                      ),
-                      h(Field, { label: copy.fieldIdle },
-                        h('input', { name: 'pf-en-idle', className: 'pf-cfg__inp', type: 'number', min: 0, max: 20, step: 0.1, value: energyForm.idlePerHour, onChange: (e) => { setEnergyForm({ ...energyForm, idlePerHour: e.target.value }); markDirty('energy', true) } }),
-                      ),
-                    ),
-                    h('p', { className: 'pf-cfg__hint', style: { fontWeight: 500 } }, copy.actRateTitle),
-                    h('p', { className: 'pf-cfg__hint' }, copy.actRateHint),
-                    h('div', { className: 'pf-cfg__grid' },
-                      ACT_RATE_IDS.map((id, i) => h(Field, { key: id, label: copy.actRateNames[i] ?? id },
-                        h('input', { name: `pf-act-${id}`, className: 'pf-cfg__inp', type: 'number', min: -20, max: 20, step: 1, value: actRateForm[id], onChange: (e) => { setActRateForm({ ...actRateForm, [id]: e.target.value }); markDirty('energy', true) } }),
-                      )),
-                    ),
-                    h('div', { className: 'pf-cfg__actions' },
-                      renderMsg('sleep'),
-                      h('button', { type: 'button', className: 'pf-cfg__btn is-primary', onClick: saveSleepiness, disabled: busy.sleep === true || (!dirty.session && !dirty.energy) }, copy.save),
-                    ),
-                  ),
-                ),
-                h('details', { key: 'emotions', className: 'pf-cfg__details' },
-                  h('summary', null, copy.emotionAdjustTitle),
-                  h('div', { className: 'pf-cfg__detailsBody' },
-                    h('p', { className: 'pf-cfg__hint' }, copy.calmRemainder(calmRemainder)),
-                    EMOTION_IDS.filter((id) => id !== 'calm').map((id) => h('div', { key: id, className: 'pf-emoRow' },
-                      h('span', { className: 'pf-emoName' }, emotionName(copy, id)),
-                      h('input', { name: `pf-emo-${id}`, className: 'pf-emoRange', type: 'range', min: 0, max: 100, step: 1, value: emotionForm[id], disabled: state === null || busy.sess === true, onChange: (e) => { setEmotionForm({ ...emotionForm, [id]: e.target.value }); markDirty('emotions', true) } }),
-                      h('span', { className: 'pf-emoVal' }, `${Math.round(toNum(emotionForm[id], 0, 0, 100))}%`),
-                    )),
-                    h('div', { className: 'pf-cfg__actions' },
-                      renderMsg('emo'),
-                      h('button', { type: 'button', className: 'pf-cfg__btn is-primary', onClick: saveEmotions, disabled: busy.sess === true || !dirty.emotions }, copy.saveEmotions),
-                      h('button', { type: 'button', className: 'pf-cfg__btn is-sm', onClick: resetEmotions, disabled: busy.sess === true }, copy.resetEmotionsLabel),
-                    ),
-                    h('p', { className: 'pf-cfg__hint', style: { fontWeight: 500 } }, copy.decayTitle),
-                    h('p', { className: 'pf-cfg__hint' }, copy.decayHint),
-                    h('div', { className: 'pf-cfg__grid' },
-                      EMOTION_IDS.filter((id) => id !== 'calm').map((id) => h(Field, { key: id, label: emotionName(copy, id) },
-                        h('input', { name: `pf-decay-${id}`, className: 'pf-cfg__inp', type: 'number', min: 0.1, max: 720, step: 0.1, value: decayForm[id], onChange: (e) => { setDecayForm({ ...decayForm, [id]: e.target.value }); markDirty('decay', true) } }),
-                      )),
-                    ),
-                    h('div', { className: 'pf-cfg__actions' },
-                      renderMsg('decay'),
-                      h('button', { type: 'button', className: 'pf-cfg__btn is-primary', onClick: saveDecay, disabled: busy.decay === true || !dirty.decay }, copy.saveDecay),
-                    ),
-                  ),
-                ),
+                h('p', { key: 'canonicalHint', className: 'pf-cfg__hint' }, '状态由 OpenClaw Core + Bridge transition 自动推进。面板只读展示 canonical snapshot。'),
               ],
         ),
 

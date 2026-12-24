@@ -3,9 +3,8 @@
  *
  * 给白名单聊天会话注入一段有 token 上限的动态状态块（人格 / 当前活动 /
  * 情绪分布 / 困倦感 / 淡忘记忆 / 分类日程 / cron 随机事件），并注册七个
- * 模型可调用的工具：psyche_schedule_set / psyche_schedule_query /
- * psyche_event_set / psyche_event_query / psyche_config_set / psyche_config_query /
- * psyche_chat_search。
+   * 模型可调用的 OpenClaw 聚合工具：psyche_schedule / psyche_event /
+   * psyche_config / psyche_report / psyche_state_reset，以及宿主聊天检索。
  *
  * 数据全部落在 $DSH_HOME/dsh-psyche-flow/（config.json / schedule.json /
  * sessions/<id>.json），写入由 lib/config.mjs 的 saveJson 原子完成。
@@ -31,7 +30,6 @@ import {
   loadSessionState,
   sanitizeConfig,
   sanitizeScheduleDoc,
-  sanitizeScheduleTypes,
   sanitizeSessionState,
   saveConfig,
   saveSchedule,
@@ -49,21 +47,6 @@ import {
   upcoming,
   validateEntry,
 } from './lib/schedule.mjs';
-import {
-  DEFAULT_EMOTIONS,
-  EMOTION_IDS,
-  EMOTION_NAMES,
-  advanceEmotions,
-  blendToward,
-  normalizeEmotions,
-  parseConfidence,
-  sanitizeEmotionConfig,
-} from './lib/emotions.mjs';
-import {
-  advanceSleepiness,
-  drainForReply,
-  sanitizeSleepinessCfg,
-} from './lib/energy.mjs';
 import {
   DEFAULT_EVENT_VALUES,
   expireEvents,
@@ -84,8 +67,11 @@ import {
   trimMemories,
 } from './lib/memory.mjs';
 import { renderInjection } from './lib/budget.mjs';
-import { coreConfigFor, initialState, sanitizeState, step as coreStep } from './lib/openclaw-core.mjs';
-import { sanitizeRelations, gateRelations, expressionFor } from './lib/openclaw-relation.mjs';
+import { expressionFor } from './lib/openclaw-relation.mjs';
+import { advanceScientific, getScientificTrace, clearScientificTrace, verifyScientificTrace } from './lib/scientific.mjs';
+import { extractOutputs } from './lib/output-adapters.mjs';
+import { hostSignalInputs, partitionSignals } from './lib/host-signals.mjs';
+import { isPersonaInput } from './lib/persona.mjs';
 
 export const name = 'psyche-flow';
 // 所有直接访问的 ctx 服务都必须声明：Cordis 的 ctx 是代理对象，
@@ -290,27 +276,15 @@ function recentUserText(session) {
   }
 }
 
-/** 结构性变化签名：随机事件掷骰命中 / 效果过期 / 情绪分布变化 / 分钟闸推进。 */
+/** 结构性变化签名。 */
 function stateSignature(state) {
   try {
-    return JSON.stringify([
-      state.sleepiness,
-      state.dayISO,
-      typeof state.dayDraft === 'string' ? state.dayDraft.length : 0,
-      state.lastCompressDayISO,
-      Object.entries(state.eventLastMinute || {}).sort(),
-      (state.activeEffects || []).map((effect) => effect.eventId),
-      Object.keys(state.eventLastHit || {}).sort(),
-      Object.entries(state.emotions || {}).map(([key, value]) => [key, Math.round(value * 1000)]),
-    ]);
-  } catch {
-    return '';
-  }
+    return JSON.stringify([state.updatedAt, state.dayISO, typeof state.dayDraft === 'string' ? state.dayDraft.length : 0, state.lastCompressDayISO, Object.entries(state.eventLastMinute || {}).sort(), (state.activeEffects || []).map((effect) => effect.eventId), Object.keys(state.eventLastHit || {}).sort(), state.lastOutput]);
+  } catch { return ''; }
 }
 
 /* ------------------------------------------------------------ 会话状态 */
 
-/** 子代理会话判定（P4b 子代理排除）：header.origin === 'subagent' 或 delegationDepth > 0。 */
 function isSubagentSession(session) {
   try {
     if (!session || typeof session !== 'object') return false;
@@ -318,137 +292,45 @@ function isSubagentSession(session) {
     if (header && header.origin === 'subagent') return true;
     const depth = header ? Number(header.delegationDepth) : NaN;
     return Number.isFinite(depth) && depth > 0;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
-function isWhitelisted(sessionId) {
+function isWhitelisted(sessionId, session = null) {
   try {
-    if (typeof sessionId !== 'string' || sessionId === '') return false;
-    if (!config || config.enabled !== true) return false;
-    if (config.allSessions === true) return true;
-    return Array.isArray(config.whitelist) && config.whitelist.includes(sessionId);
-  } catch {
-    return false;
-  }
+    if (typeof sessionId !== 'string' || sessionId === '' || !config || config.enabled !== true) return false;
+    if (config.allSessions === true || (Array.isArray(config.whitelist) && config.whitelist.includes(sessionId))) return true;
+    if (config.trustHostSender !== true || !session || typeof session !== 'object') return false;
+    const provenance = session.inputProvenance?.kind || session.provenance?.kind || session.header?.inputProvenance?.kind;
+    const senderId = session.senderId || session.channelContext?.sender?.id || session.header?.senderId;
+    return provenance === 'external_user' && typeof senderId === 'string' && senderId.trim() !== '';
+  } catch { return false; }
 }
 
 function getSessionState(sessionId) {
   const cached = sessionCache.get(sessionId);
   if (cached) return cached;
   let state = loadSessionState(sessionId);
-  if (!state || typeof state !== 'object') state = defaultSessionState(sessionId);
-  // 防御：旧 lib 版本或迁移边缘时补齐情绪字段（新 lib 的 sanitize 已保证）。
-  if (!state.emotions || typeof state.emotions !== 'object') state.emotions = DEFAULT_EMOTIONS();
-  if (!state.lastMoodUpdate || typeof state.lastMoodUpdate !== 'object') state.lastMoodUpdate = { at: 0, reason: '' };
-  // SESSION-SCOPED §1 迁移补种：读原始 JSON（未经 sanitize）判定旧文件
-  // （sleepinessCfg 缺失），用 config 模板值补入 6 个会话级设置键并一次性落盘。
-  try {
-    let raw = null;
-    try {
-      raw = loadJson(sessionFile(sessionId), null);
-    } catch {
-      raw = null;
-    }
-    if (raw === null || typeof raw !== 'object' || raw.sleepinessCfg === undefined) {
-      if (config && typeof config === 'object') {
-        state.sleepinessCfg = config.sleepinessCfg && typeof config.sleepinessCfg === 'object'
-          ? { ...config.sleepinessCfg }
-          : { drainPerReplyChar: 0.01 };
-        state.emotionCategories = Array.isArray(config.emotions?.categories)
-          ? config.emotions.categories.map((category) => ({ ...category }))
-          : [];
-        state.personaEnabled = config.personaEnabled === true;
-        state.randomEventsEnabled = config.randomEventsEnabled === true;
-        state.randomEvents = Array.isArray(config.randomEvents)
-          ? config.randomEvents.map((event) => ({ ...event }))
-          : [];
-        // 会话级日程类型速率：config.scheduleTypes 深拷贝补入（与其余键同批一次落盘）。
-        state.scheduleTypes = Array.isArray(config.scheduleTypes)
-          ? config.scheduleTypes.map((type) => ({ ...type }))
-          : [];
-      }
-      sessionCache.set(sessionId, state);
-      saveSessionState(sessionId, state);
-    } else if (!Array.isArray(state.scheduleTypes) || state.scheduleTypes.length === 0) {
-      // 新字段单独缺失（旧文件已有 sleepinessCfg 但无 scheduleTypes）→ 模板补入。
-      state.scheduleTypes = Array.isArray(config.scheduleTypes)
-        ? config.scheduleTypes.map((type) => ({ ...type }))
-        : [];
-      sessionCache.set(sessionId, state);
-      saveSessionState(sessionId, state);
-    }
-  } catch (error) {
-    recordError(`会话设置迁移补种失败：${errorMessage(error)}`);
-  }
+  if (!state || typeof state !== 'object') state = defaultSessionState(sessionId, config);
+  if (!state.personaEnabled && config?.personaEnabled === true) state.personaEnabled = true;
+  if (state.randomEvents === undefined && Array.isArray(config?.randomEvents)) state.randomEvents = config.randomEvents.map((event) => ({ ...event }));
+  if (state.randomEventsEnabled === undefined) state.randomEventsEnabled = config?.randomEventsEnabled === true;
   sessionCache.set(sessionId, state);
   return state;
 }
 
-/**
- * 日程分类情绪漂移（SCHEDULE-TYPES §2/§4）：当前活动条目在会话级 scheduleTypes
- * 中有非 null emotionBias 时，情绪分布以 0.20/小时混合率向 bias 漂移
- * （系数钳 ≤0.8）；elapsedHours ≤0 不漂移。漂移前的 updatedAt 须由调用方传入。
- */
-function applyActivityEmotionDrift(state, now, prevUpdatedAt, sessionId) {
-  try {
-    const activity = currentActivity(mergedSchedule(sessionId), now, config.timezone);
-    if (!activity || activity.kind !== 'item') return;
-    // 会话级速率（config.scheduleTypes 仅作模板/兜底）。
-    const defs = Array.isArray(state.scheduleTypes) ? state.scheduleTypes
-      : (Array.isArray(config.scheduleTypes) ? config.scheduleTypes : []);
-    const typeDef = defs.find((def) => def && def.id === activity.item.type);
-    if (!typeDef || !typeDef.emotionBias || typeof typeDef.emotionBias !== 'object') return;
-    const elapsedHours = (now - prevUpdatedAt) / 3600e3;
-    if (!(elapsedHours > 0)) return;
-    state.emotions = blendToward(state.emotions, typeDef.emotionBias, Math.min(0.8, 0.20 * elapsedHours));
-  } catch (error) {
-    recordError(`日程情绪漂移失败：${errorMessage(error)}`);
-  }
-}
-
-/**
- * 推进后的会话状态视图（advanceEmotions/advanceSleepiness/expireEvents，
- * 不落盘）；返回 state 含 emotions 与 lastMoodUpdate（MOOD-V2 §5.4）。
- * 推进链含日程分类困倦率与情绪漂移（SCHEDULE-TYPES §4）。
- */
 function advancedStateView(sessionId) {
   try {
-    const base = getSessionState(sessionId);
+    let state = getSessionState(sessionId);
     const now = Date.now();
-    const prevUpdatedAt = Number.isFinite(base.updatedAt) ? base.updatedAt : now;
-    // 会话级设置（SESSION-SCOPED §2）：情绪保持时长与困倦参数读会话状态。
-    const advM = advanceEmotions(base.emotionCategories, base.emotions, base.updatedAt, now);
-    const advE = advanceSleepiness(base, base.sleepinessCfg, mergedSchedule(sessionId), now, config.timezone, base.scheduleTypes);
-    let view = {
-      ...base,
-      emotions: advM.values,
-      updatedAt: advM.updatedAt,
-      sleepiness: advE.sleepiness,
-      sleepinessAt: advE.sleepinessAt,
-    };
-    // L13：活动情绪漂移先于掷骰（与 provider 路径一致：先漂移，再事件叠加）。
-    applyActivityEmotionDrift(view, now, prevUpdatedAt, sessionId);
-    // 面板访问同样推进 cron 掷骰（CRON-EVENTS §3 的"状态访问"触发点）；
-    // 会话级设置：随机事件开关与列表来自会话状态（SESSION-SCOPED §2）。
-    const beforeSig = stateSignature(view);
-    const rollView = {
-      ...config,
-      randomEventsEnabled: view.randomEventsEnabled === true,
-      randomEvents: Array.isArray(view.randomEvents) ? view.randomEvents : [],
-    };
-    view = rollDailyEvents(view, rollView, now, config.timezone);
-    view = expireEvents(view, now);
-    if (stateSignature(view) !== beforeSig) {
-      sessionCache.set(sessionId, view);
-      saveSessionState(sessionId, view);
-    }
-    return view;
-  } catch (error) {
-    recordError(`状态推进失败：${errorMessage(error)}`);
-    return null;
-  }
+    const activity = currentActivity(mergedSchedule(sessionId), now, config.timezone);
+    advanceScientific(state, config, [], now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
+    const before = stateSignature(state);
+    const rollView = { ...config, randomEventsEnabled: state.randomEventsEnabled === true, randomEvents: Array.isArray(state.randomEvents) ? state.randomEvents : [] };
+    const rolled = rollDailyEvents(state, rollView, now, config.timezone);
+    state = expireEvents(rolled, now);
+    if (before !== stateSignature(state)) { sessionCache.set(sessionId, state); saveSessionState(sessionId, state); }
+    return state;
+  } catch (error) { recordError(`状态推进失败：${errorMessage(error)}`); return null; }
 }
 
 /* ---------------------------------------------------------------- 注入 */
@@ -466,32 +348,17 @@ function provider(assembly) {
     // 子代理排除（P4b）：优先级最高，先于白名单。
     if (isSubagentSession(session)) return '';
     const sessionId = session.id;
-    if (!isWhitelisted(sessionId)) return '';
+    if (!isWhitelisted(sessionId, session)) return '';
 
     const now = Date.now();
     let state = getSessionState(sessionId);
-    if (state.relations && typeof state.relations === 'object') {
-      const evolved = gateRelations([], sanitizeRelations(state.relations, now), state.activePartnerId ?? null, now);
-      state.relations = evolved.relations;
-      state.activePartnerId = evolved.activePartnerId;
-    }
     // 会话注入开关（/psyche off）：关闭时不注入（白名单仍保留）。
     if (state.injectionEnabled === false) return '';
     const persistedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : now;
 
-    // 1. 时间驱动推进：情绪分布衰减 + 困倦感恢复/消耗（日程分类率）+ 活动情绪漂移。
-    //    会话级设置（SESSION-SCOPED §2）：情绪保持时长与困倦参数读会话状态。
-    const prevUpdatedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : now;
-    const coreCfg = coreConfigFor(typeof config.persona === 'string' && config.persona ? config.persona : 'moderate');
-    const corePrev = state.coreState ? sanitizeState(state.coreState, coreCfg, now) : initialState(coreCfg, state.updatedAt);
-    const coreOut = coreStep(corePrev, now, coreCfg, [{ kind: 'localHour', hour: new Date(now).getHours() }]);
-    state.coreState = coreOut.state;
-    state.emotions = Object.fromEntries(Object.entries(coreOut.intensities).filter(([id]) => ['joy','sadness','anger','calm','fear','disgust','surprise','contempt'].includes(id)));
-    state.updatedAt = now;
-    const advE = advanceSleepiness(state, state.sleepinessCfg, mergedSchedule(sessionId), now, config.timezone, state.scheduleTypes);
-    state.sleepiness = advE.sleepiness;
-    state.sleepinessAt = advE.sleepinessAt;
-    applyActivityEmotionDrift(state, now, prevUpdatedAt, sessionId);
+    // 1. 时间驱动推进。
+    const activity = currentActivity(mergedSchedule(sessionId), now, config.timezone);
+    advanceScientific(state, config, [], now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
 
     // 2. 情节记忆天切换（当日一次）：草稿压缩/丢弃 + 遗忘批压缩（llm 经模块级 toolCtx）。
     rotateEpisodicDay(toolCtx, sessionId, state, now);
@@ -499,6 +366,7 @@ function provider(assembly) {
     // 3. 随机事件掷骰 + 效果过期 —— 命中/过期视为结构性变化；
     //    会话级设置：随机事件开关与列表来自会话状态（SESSION-SCOPED §2）。
     const before = stateSignature(state);
+    const eventHitsBefore = { ...(state.eventLastHit || {}) };
     const rollView = {
       ...config,
       randomEventsEnabled: state.randomEventsEnabled === true,
@@ -506,6 +374,21 @@ function provider(assembly) {
     };
     state = rollDailyEvents(state, rollView, now, config.timezone);
     state = expireEvents(state, now);
+    // 将命中的 canonical eventDelta 转成一次 Bridge transition。
+    const eventInputs = [];
+    const eventRows = Array.isArray(state.randomEvents) ? state.randomEvents : [];
+    for (const event of eventRows) {
+      if (!event || typeof event.id !== 'string') continue;
+      const hit = Number(state.eventLastHit?.[event.id]);
+      const previousHit = Number(eventHitsBefore[event.id]);
+      if (!Number.isFinite(hit) || hit <= previousHit) continue;
+      const sleepDelta = Number(event.sleepinessDelta) || 0;
+  if (sleepDelta !== 0) parts.push(`睡眠压力 ${sleepDelta > 0 ? '+' : ''}${sleepDelta}`);
+  const deltas = event.emotionDelta && typeof event.emotionDelta === 'object' ? event.emotionDelta : {};
+      if (Object.keys(deltas).length > 0) eventInputs.push({ kind: 'affectDelta', at: hit, deltas, source: 'cron' });
+      if (Number(event.sleepinessDelta) !== 0) eventInputs.push({ kind: 'dose', at: hit, sleep: Number(event.sleepinessDelta) });
+    }
+    if (eventInputs.length > 0) advanceScientific(state, config, eventInputs, now);
     const structural = before !== stateSignature(state);
 
     // 4. 最近用户消息（≤40 条向前扫描）。
@@ -545,13 +428,13 @@ function provider(assembly) {
       state,
       config,
       mergedSchedule(sessionId),
-      state.emotionCategories,
+      null,
       state.memories,
       now,
       config.timezone,
       recalled,
       state.personaEnabled === true
-        ? `${((typeof state.persona === 'string' && state.persona.trim()) || config.persona)}${(() => { const rel = expressionFor(state.activePartnerId && state.relations ? state.relations[state.activePartnerId] : undefined); return rel ? `
+        ? `${((typeof state.persona === 'string' && state.persona.trim()) || config.persona)}${(() => { const rel = expressionFor(state.bridge?.activePartnerId && state.bridge?.relations ? state.bridge.relations[state.bridge.activePartnerId] : undefined); return rel ? `
 关系提示：表达风格=${rel.style}，披露层级=${rel.disclosure}，包容表达=${rel.inclusive ? '可用' : '谨慎'}。` : ''; })()}`
         : '',
       state.episodes,
@@ -1006,10 +889,10 @@ function validateEventEntry(raw, partial) {
     if (!Number.isFinite(v) || Math.abs(v) > 50) problems.push('sleepinessDelta 必须在 ±50 之间（正向=更困）');
     else result.sleepinessDelta = v;
   }
-  if (has('emotionDeltas')) {
-    const deltas = raw.emotionDeltas;
+  if (has('emotionDelta')) {
+    const deltas = raw.emotionDelta;
     if (deltas === null || typeof deltas !== 'object' || Array.isArray(deltas)) {
-      problems.push('emotionDeltas 必须是对象');
+      problems.push('emotionDelta 必须是对象');
     } else {
       const clean = {};
       let bad = false;
@@ -1018,8 +901,8 @@ function validateEventEntry(raw, partial) {
         if (!Number.isFinite(v) || Math.abs(v) > 0.5) { bad = true; break; }
         clean[key] = v;
       }
-      if (bad) problems.push('emotionDeltas 每值必须在 ±0.5 之间');
-      else result.emotionDeltas = clean;
+      if (bad) problems.push('emotionDelta 每值必须在 ±0.5 之间');
+      else result.emotionDelta = clean;
     }
   }
   if (has('exclusiveGroup')) {
@@ -1039,7 +922,7 @@ const EVENT_DEFAULTS = {
   cooldownDays: DEFAULT_EVENT_VALUES.cooldownDays,
   durationMinutes: DEFAULT_EVENT_VALUES.durationMinutes,
   sleepinessDelta: 0,
-  emotionDeltas: {},
+  emotionDelta: {},
   exclusiveGroup: '',
 };
 
@@ -1047,12 +930,12 @@ function describeEvent(event) {
   const probability = Math.round((Number(event.probability) || 0) * 100);
   const parts = [`「${event.name}」${event.cron} · 概率 ${probability}%`];
   if (event.exclusiveGroup) parts.push(`互斥组 ${event.exclusiveGroup}`);
-  const delta = Number(event.sleepinessDelta) || 0;
-  if (delta !== 0) parts.push(`困倦感 ${delta > 0 ? '+' : ''}${delta}`);
-  const deltas = event.emotionDeltas && typeof event.emotionDeltas === 'object' ? event.emotionDeltas : {};
+  const sleepDelta = Number(event.sleepinessDelta) || 0;
+  if (sleepDelta !== 0) parts.push(`睡眠压力 ${sleepDelta > 0 ? '+' : ''}${sleepDelta}`);
+  const deltas = event.emotionDelta && typeof event.emotionDelta === 'object' ? event.emotionDelta : {};
   const deltaText = Object.entries(deltas)
     .filter(([, v]) => Number.isFinite(Number(v)) && Number(v) !== 0)
-    .map(([key, v]) => `${EMOTION_NAMES[key] || key}${Number(v) > 0 ? '+' : ''}${Math.round(Number(v) * 100)}%`)
+    .map(([key, v]) => `${({ joy: '愉悦', trust: '信任', fear: '恐惧', surprise: '惊讶', sadness: '悲伤', disgust: '厌恶', anger: '愤怒', anticipation: '期待' })[key] || key}${Number(v) > 0 ? '+' : ''}${Math.round(Number(v) * 100)}%`)
     .join('、');
   if (deltaText !== '') parts.push(`情绪 ${deltaText}`);
   return parts.join(' · ');
@@ -1078,8 +961,8 @@ const eventSetTool = {
             probability: { type: 'number', description: '匹配时刻的发生概率 0..1，默认 0.5' },
             cooldownDays: { type: 'number', description: '冷却天数 0..30，默认 0' },
             durationMinutes: { type: 'number', description: '生效时长（分钟）1..1440，默认 60' },
-            sleepinessDelta: { type: 'number', description: '对困倦感的影响 ±50（正向=更困），默认 0' },
-            emotionDeltas: { type: 'object', description: '对情绪分布的影响（百分比点，每值 ±0.5），如 {"joy":0.1}' },
+            sleepinessDelta: { type: 'number', description: 'Core 睡眠压力增量 ±50，正值更困' },
+            emotionDelta: { type: 'object', description: 'canonical 八维情绪增量，每值 ±0.5，如 {"joy":0.1}' },
             exclusiveGroup: { type: 'string', description: '互斥组名（同组概率之和 ≤1），≤50字' },
           },
           required: ['name', 'text', 'cron'],
@@ -1246,81 +1129,46 @@ const eventQueryTool = {
 /* ------------------------------------------------ 配置工具（模型可调安全字段） */
 
 /** psyche_config_set 允许修改的键（白名单/allSessions 不在内——只能面板管理）。 */
-const CONFIG_ALLOWED_KEYS = [
-  'persona',
-  'personaEnabled',
-  'timezone',
-  'budgetChars',
-  'refreshMinutes',
-  'sleepinessCfg',
-  'scheduleTypes',
-  'randomEventsEnabled',
-  'emotions',
-  'memory',
-];
+const CONFIG_ALLOWED_KEYS = ['persona', 'personaEnabled', 'timezone', 'budgetChars', 'refreshMinutes', 'core', 'personality', 'dynamics', 'affect', 'sleep', 'friction', 'initialSleepiness', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents', 'memory'];
+const SESSION_SCOPED_CONFIG_KEYS = ['persona', 'personaEnabled', 'core', 'personality', 'dynamics', 'affect', 'sleep', 'friction', 'initialSleepiness', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
 
-/** 会话级键（scope=session 时写入当前会话状态；scope=template 时写全局模板）。 */
-const SESSION_SCOPED_CONFIG_KEYS = [
-  'persona',
-  'personaEnabled',
-  'sleepinessCfg',
-  'scheduleTypes',
-  'randomEventsEnabled',
-  'randomEvents',
-  'emotionCategories',
-];
-
-/** 会话级设置写入（config_set scope=session）：返回错误说明或空串（成功）。 */
-function applySessionScopedConfigPatch(state, patch) {
-  for (const key of Object.keys(patch)) {
-    const value = patch[key];
-    if (key === 'persona' && typeof value === 'string') {
-      state.persona = [...value.trim()].slice(0, 2000).join('');
-    } else if (key === 'personaEnabled' && typeof value === 'boolean') {
-      state.personaEnabled = value;
-    } else if (key === 'sleepinessCfg' && value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      const clean = sanitizeSleepinessCfg(value);
-      if (typeof value.idlePerHour === 'number' && Number.isFinite(value.idlePerHour)) {
-        clean.idlePerHour = clamp(value.idlePerHour, 0, 20);
-      }
-      state.sleepinessCfg = clean;
-    } else if (key === 'scheduleTypes' && Array.isArray(value)) {
-      const current = Array.isArray(state.scheduleTypes) ? state.scheduleTypes : [];
-      const merged = current.map((type) => ({ ...type }));
-      for (const incoming of value) {
-        if (incoming === null || typeof incoming !== 'object' || Array.isArray(incoming) || typeof incoming.id !== 'string' || incoming.id === '') {
-          return 'scheduleTypes 条目必须是含 id 的对象';
-        }
-        const index = merged.findIndex((type) => type.id === incoming.id);
-        if (index === -1) merged.push({ ...incoming });
-        else merged[index] = { ...merged[index], ...incoming };
-      }
-      state.scheduleTypes = sanitizeScheduleTypes(merged);
-    } else if (key === 'randomEventsEnabled' && typeof value === 'boolean') {
-      state.randomEventsEnabled = value;
-    } else if (key === 'randomEvents' && Array.isArray(value)) {
-      if (value.length > 50) return 'randomEvents 不能超过 50 个';
-      for (const event of value) {
-        if (event === null || typeof event !== 'object' || Array.isArray(event)) return 'randomEvents 条目必须是对象';
-        if (typeof event.id !== 'string' || event.id.trim() === '') return 'randomEvents 条目缺少 id';
-        if (typeof event.name !== 'string' || event.name.trim() === '') return 'randomEvents 条目缺少 name';
-        if (typeof event.text !== 'string' || event.text.trim() === '') return `randomEvents 条目「${event.name}」缺少 text`;
-        if (typeof event.cron === 'string' && event.cron.trim() !== '' && parseCron(event.cron.trim()) === null) {
-          return `randomEvents 条目「${event.name}」的 cron 无效`;
-        }
-      }
-      try {
-        const group = validateEventGroups(value);
-        if (group && group.ok === false) return group.error || '随机事件互斥组配置无效';
-      } catch (error) {
-        recordError(`事件组校验失败：${errorMessage(error)}`);
-      }
-      state.randomEvents = sanitizeEvents(value);
-    } else if (key === 'emotionCategories') {
-      state.emotionCategories = sanitizeEmotionConfig({ categories: value }).categories;
-    } else {
-      return `未知会话键：${key}`;
+function validatePersonalityPatch(value, field = 'personality') {
+  if (!isPersonaInput(value)) return `${field} 必须是有效的人格 ID 或完整 Big Five 向量`;
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const aliases = { openness: ['openness', 'O'], conscientiousness: ['conscientiousness', 'C'], extraversion: ['extraversion', 'E'], agreeableness: ['agreeableness', 'A'], neuroticism: ['neuroticism', 'N'] };
+    for (const [dimension, keys] of Object.entries(aliases)) {
+      const raw = keys.map((key) => value[key]).find((entry) => entry !== undefined);
+      if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < -1 || raw > 1) return `${field}.${dimension} 必须是 -1 到 1 的有限数字`;
     }
+  }
+  return '';
+}
+
+function normalizeCanonicalConfigPatch(patch) {
+  const out = { ...patch };
+  const core = patch.core && typeof patch.core === 'object' && !Array.isArray(patch.core) ? { ...patch.core } : {};
+  for (const key of ['personality', 'dynamics', 'affect', 'sleep', 'friction']) {
+    if (Object.hasOwn(patch, key)) {
+      core[key] = patch[key];
+      delete out[key];
+    }
+  }
+  if (Object.keys(core).length > 0) out.core = core;
+  return out;
+}
+
+function applySessionScopedConfigPatch(state, patch) {
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'persona' && typeof value === 'string') state.persona = [...value.trim()].slice(0, 2000).join('');
+    else if (key === 'personaEnabled' && typeof value === 'boolean') state.personaEnabled = value;
+    else if (key === 'randomEventsEnabled' && typeof value === 'boolean') state.randomEventsEnabled = value;
+    else if (key === 'randomEvents' && Array.isArray(value)) state.randomEvents = sanitizeEvents(value);
+    else if (['core', 'personality', 'dynamics', 'affect', 'sleep', 'friction', 'initialSleepiness', 'age', 'voiceOutput', 'stickersOutput'].includes(key)) {
+      if (!state.overrides || typeof state.overrides !== 'object') state.overrides = {};
+      if (key === 'core' && value && typeof value === 'object' && !Array.isArray(value)) state.overrides = { ...state.overrides, ...value };
+      else state.overrides[key] = value;
+    }
+    else return `未知会话键：${key}`;
   }
   state.updatedAt = Date.now();
   return '';
@@ -1328,18 +1176,18 @@ function applySessionScopedConfigPatch(state, patch) {
 
 const configSetTool = {
   name: 'psyche_config_set',
-  description: '修改自己的心理状态全局设置（仅限安全字段）。可修改：人格提示词与开关（新会话模板/默认值）、时区、注入预算、随机事件开关与列表（新会话模板）、情绪自动更新（开关与混合比）与每类情绪保持时长（新会话模板）、记忆参数、困倦参数（新会话模板）、日程类型速率 scheduleTypes（新会话模板，按类型 id 配置每时困倦增减与情绪偏向）。注意：这些设置只作为新会话的默认值，已有会话的设置按会话独立、不受影响；会话白名单只能由用户自己在设置面板管理，本工具不能修改。',
+  description: '修改自己的 canonical 心理状态配置。可修改人格、时区、注入预算、核心人格预设、随机事件和记忆参数。',
   parameters: {
     type: 'object',
     properties: {
       scope: {
         type: 'string',
         enum: ['session', 'template'],
-        description: 'session=写入当前会话自己的设置（默认；persona/personaEnabled/sleepinessCfg/scheduleTypes/randomEvents*/emotionCategories 写入本会话，其余键仍写全局）；template=全部写入全局模板（仅作为新会话默认值）',
+        description: 'session=写入当前会话设置；template=写入全局模板',
       },
       patch: {
         type: 'object',
-        description: '要修改的配置字段（persona/personaEnabled/timezone/budgetChars/refreshMinutes/randomEvents*/emotions/memory/sleepinessCfg/scheduleTypes/emotionCategories；sleepinessCfg=困倦感速率（drainPerReplyChar 每字消耗、idlePerHour 空闲每小时增长 0..20），scheduleTypes=日程类型速率（按类型 id 的每时困倦增减与情绪偏向），memory 含 episodic 模板字段（情节记忆：enabled/threshold/maxDayChars/maxTotalChars/tauDays/minRatio）；未知键会被忽略并在结果中提示）',
+        description: '要修改的配置字段（persona/personaEnabled/timezone/budgetChars/refreshMinutes/core/randomEvents*/memory）；未知键会被忽略并在结果中提示',
       },
     },
     required: ['patch'],
@@ -1373,6 +1221,12 @@ const configSetTool = {
         return { ok: false, summary: ignored.length > 0 ? `没有可修改的字段（未知键：${ignored.join('、')}）` : 'patch 不能为空' };
       }
 
+      const personalityError = Object.hasOwn(filtered, 'personality')
+        ? validatePersonalityPatch(filtered.personality)
+        : (filtered.core && typeof filtered.core === 'object' && Object.hasOwn(filtered.core, 'personality')
+          ? validatePersonalityPatch(filtered.core.personality, 'core.personality') : '');
+      if (personalityError) return { ok: false, summary: personalityError };
+
       const sessionKeys = Object.keys(filtered).filter((key) => SESSION_SCOPED_CONFIG_KEYS.includes(key));
       const templateKeys = Object.keys(filtered).filter((key) => !SESSION_SCOPED_CONFIG_KEYS.includes(key));
       const parts = [];
@@ -1401,9 +1255,10 @@ const configSetTool = {
       if (templateKeys.length > 0) {
         const templatePatch = {};
         for (const key of templateKeys) templatePatch[key] = filtered[key];
+        const normalizedTemplatePatch = normalizeCanonicalConfigPatch(templatePatch);
         let next;
         try {
-          next = sanitizeConfig(deepMerge(config, templatePatch));
+          next = sanitizeConfig(deepMerge(config, normalizedTemplatePatch));
         } catch (error) {
           return { ok: false, summary: `配置无效：${errorMessage(error)}` };
         }
@@ -1429,7 +1284,7 @@ const configSetTool = {
 
 const configQueryTool = {
   name: 'psyche_config_query',
-  description: '查看自己当前的心理状态设置摘要：人格开关与内容、情绪自动更新（开关与混合比）、困倦参数、随机事件开关与数量、记忆参数、测试模式、白名单状态等。',
+  description: '查看自己当前的心理状态设置摘要：人格开关与内容、canonical core 配置、随机事件开关与数量、记忆参数、测试模式、白名单状态等。',
   parameters: {
     type: 'object',
     properties: {},
@@ -1451,10 +1306,12 @@ const configQueryTool = {
       const personaEnabled = config.personaEnabled === true;
       const persona = typeof config.persona === 'string' && config.persona !== '' ? config.persona : '';
       const personaPreview = persona === '' ? '' : `（${[...persona].slice(0, 40).join('')}${[...persona].length > 40 ? '…' : ''}）`;
+      const corePersonality = config.core?.personality;
+      const coreLabel = config.core?.personaId || (typeof corePersonality === 'string' ? corePersonality : (corePersonality && typeof corePersonality === 'object' ? 'custom vector' : 'moderate'));
       const lines = [
         `人格：${personaEnabled ? '开启' : '关闭'}${personaEnabled ? personaPreview : ''}`,
-        `情绪自动更新：${config.emotions && config.emotions.updateEnabled === true ? '开启' : '关闭'}，混合比 ${Math.round((config.emotions && config.emotions.blend ? config.emotions.blend : 0.6) * 100)}%`,
-        `困倦感：回复每字 +${config.sleepinessCfg ? config.sleepinessCfg.drainPerReplyChar : '—'}、空闲每小时 +${config.sleepinessCfg ? config.sleepinessCfg.idlePerHour ?? 2 : '—'}（模板，只增不减）`,
+        `核心人格：${coreLabel}`,
+
         `随机事件：${config.randomEventsEnabled === true ? '开启' : '关闭'}，共 ${Array.isArray(config.randomEvents) ? config.randomEvents.length : 0} 个`,
         `记忆：${config.memory && config.memory.enabled === true ? '开启' : '关闭'}，半衰期 ${config.memory ? config.memory.halfLifeDays : '—'} 天，最多召回 ${config.memory ? config.memory.maxRecall : '—'} 条`,
       ];
@@ -1465,6 +1322,54 @@ const configQueryTool = {
       recordError(`psyche_config_query 执行失败：${errorMessage(error)}`);
       return { ok: false, summary: `查询失败：${errorMessage(error)}` };
     }
+  },
+};
+
+/* ------------------------------------------------ OpenClaw 聚合工具外观 */
+
+const scheduleTool = {
+  name: 'psyche_schedule',
+  description: 'OpenClaw 风格的统一日程工具。action=query/add/update/remove。',
+  parameters: { type: 'object', properties: {
+    action: { type: 'string', enum: ['query', 'add', 'update', 'remove'] },
+    range: { type: 'string', enum: ['today', 'tomorrow', 'week', 'all'] },
+    scope: { type: 'string', enum: ['agent', 'global', 'merged', 'session'] },
+    entries: { type: 'array', items: { type: 'object' } },
+  }, required: ['action'], additionalProperties: false },
+  output: { schema: { type: 'object', properties: { ok: { type: 'boolean' }, summary: { type: 'string' } }, required: ['ok', 'summary'] }, render: (_args, value) => [{ type: 'text', text: value.summary }] },
+  async execute(args) {
+    const action = String(args?.action || '');
+    if (action === 'query') return scheduleQueryTool.execute({ range: args?.range, scope: args?.scope === 'global' ? 'global' : args?.scope === 'agent' ? 'session' : undefined });
+    return scheduleSetTool.execute({ action, entries: args?.entries, scope: args?.scope === 'global' ? 'global' : 'session' });
+  },
+};
+
+const eventTool = {
+  name: 'psyche_event',
+  description: 'OpenClaw 风格的统一随机事件工具。action=query/add/update/remove。',
+  parameters: { type: 'object', properties: {
+    action: { type: 'string', enum: ['query', 'add', 'update', 'remove'] },
+    entries: { type: 'array', items: { type: 'object' } },
+  }, required: ['action'], additionalProperties: false },
+  output: { schema: { type: 'object', properties: { ok: { type: 'boolean' }, summary: { type: 'string' } }, required: ['ok', 'summary'] }, render: (_args, value) => [{ type: 'text', text: value.summary }] },
+  async execute(args) {
+    if (String(args?.action || '') === 'query') return eventQueryTool.execute({});
+    return eventSetTool.execute({ action: args?.action, entries: args?.entries });
+  },
+};
+
+const configTool = {
+  name: 'psyche_config',
+  description: 'OpenClaw 风格的统一配置工具。action=query/set。',
+  parameters: { type: 'object', properties: {
+    action: { type: 'string', enum: ['query', 'set'] },
+    scope: { type: 'string', enum: ['agent', 'global', 'session', 'template'] },
+    patch: { type: 'object' },
+  }, required: ['action'], additionalProperties: false },
+  output: { schema: { type: 'object', properties: { ok: { type: 'boolean' }, summary: { type: 'string' } }, required: ['ok', 'summary'] }, render: (_args, value) => [{ type: 'text', text: value.summary }] },
+  async execute(args) {
+    if (String(args?.action || '') === 'query') return configQueryTool.execute({});
+    return configSetTool.execute({ scope: args?.scope === 'global' ? 'template' : args?.scope === 'template' ? 'template' : 'session', patch: args?.patch });
   },
 };
 
@@ -1585,16 +1490,19 @@ const appraisalTool = {
       const id = toolSessionId; if (!id) return { ok:false, summary:'无法确定当前会话' };
       const st = getSessionState(id); const n = k => clamp(Number(args?.[k]), 0, 1);
       const impact = clamp(Number(args?.goalImpact), -1, 1) * n('relevance') * n('certainty') * (0.35 + 0.65*n('control'));
-      const coreCfg = coreConfigFor(typeof config.persona === 'string' && config.persona ? config.persona : 'moderate');
       const t = Date.now();
-      const corePrev = st.coreState ? sanitizeState(st.coreState, coreCfg, t) : initialState(coreCfg, t);
-      const emotion = impact >= 0 ? 'joy' : 'sadness';
-      const coreOut = coreStep(corePrev, t, coreCfg, [{ kind: 'affect', emotion, magnitude: Math.abs(impact) }, { kind: 'localHour', hour: new Date(t).getHours() }]);
-      st.coreState = coreOut.state;
-      st.emotions = Object.fromEntries(Object.entries(coreOut.intensities).filter(([id]) => ['joy','sadness','anger','calm','fear','disgust','surprise','contempt'].includes(id)));
-      st.appraisalHistory = Array.isArray(st.appraisalHistory) ? st.appraisalHistory : [];
-      st.appraisalHistory.push({ at: Date.now(), impact, agency: String(args?.agency ?? 'circumstance'), note: String(args?.note ?? '').slice(0, 120) });
-      st.appraisalHistory = st.appraisalHistory.slice(-40); sessionCache.set(id, st); saveSessionState(id, st);
+      advanceScientific(st, config, [{
+        kind: 'appraisal',
+        appraisal: {
+          goalImpact: clamp(Number(args?.goalImpact), -1, 1),
+          relevance: n('relevance'),
+          certainty: n('certainty'),
+          control: n('control'),
+          agency: String(args?.agency ?? 'circumstance'),
+          ...(impact >= 0 ? { unexpectedness: 0 } : {}),
+        },
+      }], t);
+      sessionCache.set(id, st); saveSessionState(id, st);
       return { ok:true, summary:`已记录认知评价，目标影响 ${impact.toFixed(3)}，情绪将在后续逐步回归。` };
     } catch (error) { recordError(`psyche_appraise 执行失败：${errorMessage(error)}`); return { ok:false, summary:'认知评价记录失败' }; }
   },
@@ -1609,17 +1517,110 @@ const relationTool = {
     try {
       const id=toolSessionId; if(!id) return {ok:false,summary:'无法确定当前会话'}; const st=getSessionState(id); const now=Date.now();
       const partner=String(args?.partnerId??'').slice(0,80); const event=String(args?.event??''); const evidence=clamp(Number(args?.evidence??.7),0,1);
-      const relations=sanitizeRelations(st.relations,now); const cfg=coreConfigFor({ profile: typeof config.persona==='string'&&config.persona?config.persona:'moderate' });
       const raw=args?.appraisal && typeof args.appraisal==='object' ? args.appraisal : null;
-      const op={op:'event',partnerId:partner,eventType:event,intensity:evidence, ...(args?.label?{label:String(args.label)}:{}), ...(raw?{appraisal:raw}: {})};
-      const gate=gateRelations([op],relations,partner,now,{personality:cfg.personality});
-      st.relations=gate.relations; st.activePartnerId=gate.activePartnerId; sessionCache.set(id,st); saveSessionState(id,st);
-      const t=now; const prev=st.coreState?sanitizeState(st.coreState,cfg,t):initialState(cfg,t); const events=[];
-      for(const [emotion,magnitude] of Object.entries(gate.deltas)) events.push({kind:'affect',emotion,magnitude});
-      if(gate.negativeKeep<1) events.push({kind:'affectRecovery',strength:1-gate.negativeKeep});
-      events.push({kind:'localHour',hour:new Date(t).getHours()}); const out=coreStep(prev,t,cfg,events); st.coreState=out.state; st.emotions=Object.fromEntries(Object.entries(out.intensities).filter(([x])=>['joy','sadness','anger','calm','fear','disgust','surprise','contempt'].includes(x))); sessionCache.set(id,st); saveSessionState(id,st);
-      const r=st.relations[partner]; return {ok:true,summary:`已记录 ${event}，信任 ${r?.trust.toFixed(2)}，亲密度 ${r?.closeness.toFixed(2)}，压力 ${r?.strain.toFixed(2)}${gate.expression?`，表达层 ${gate.expression.style}/${gate.expression.disclosure}`:''}`};
+      const t=now;
+      const inputs = [];
+      if (args?.label) inputs.push({ kind: 'relationDefine', partnerId: partner, label: String(args.label).slice(0, 120) });
+      inputs.push({ kind: 'relationEvent', partnerId: partner, type: event, intensity: evidence, ...(raw ? { appraisal: raw } : {}) });
+      const transition = advanceScientific(st, config, inputs, t);
+      sessionCache.set(id,st); saveSessionState(id,st);
+      const expression = transition.output && transition.output.relation ? transition.output.relation : null;
+      const r=st.bridge?.relations?.[partner]; return {ok:true,summary:`已记录 ${event}，信任 ${r?.trust.toFixed(2)}，亲密度 ${r?.closeness.toFixed(2)}，压力 ${r?.strain.toFixed(2)}${expression?`，表达层 ${expression.style}/${expression.disclosure}`:''}`};
     } catch(error){recordError(`psyche_relation 执行失败：${errorMessage(error)}`);return {ok:false,summary:'关系事件记录失败'};}
+  },
+};
+
+const reportTool = {
+  name: 'psyche_report',
+  description: '统一记录 appraisal、affect、stress、regulation 和 relation 报告。所有报告都经过一次 canonical Bridge transition。',
+  parameters: { type: 'object', properties: {
+    kind: { type: 'string', enum: ['appraisal', 'affect', 'stress', 'regulation', 'relation'] },
+      goalImpact: { type: 'number' }, relevance: { type: 'number' }, certainty: { type: 'number' }, control: { type: 'number' }, agency: { type: 'string' }, unexpectedness: { type: 'number' },
+    deltas: { type: 'object' }, level: { type: 'number' }, strategy: { type: 'string' }, strength: { type: 'number' },
+    action: { type: 'string' }, partnerId: { type: 'string' }, label: { type: 'string' }, event: { type: 'string' }, intensity: { type: 'number' },
+  }, required: ['kind'], additionalProperties: false },
+  output: { schema: { type: 'object', properties: { ok: { type: 'boolean' }, summary: { type: 'string' } }, required: ['ok', 'summary'] }, render: (_args, value) => [{ type: 'text', text: value.summary }] },
+  async execute(args) {
+    try {
+      const id = toolSessionId;
+      if (!id) return { ok: false, summary: '无法确定当前会话' };
+      const st = getSessionState(id);
+      const kind = String(args?.kind || '');
+      const now = Date.now();
+      let inputs = [];
+      if (kind === 'affect') {
+        const raw = args?.deltas && typeof args.deltas === 'object' ? args.deltas : {};
+        const deltas = {};
+        for (const [key, value] of Object.entries(raw)) {
+          const n = Number(value);
+          if (['joy','trust','fear','surprise','sadness','disgust','anger','anticipation'].includes(key) && Number.isFinite(n) && n !== 0) deltas[key] = clamp(n, -1, 1);
+        }
+        if (Object.keys(deltas).length > 3) return { ok: false, summary: 'deltas 最多包含 3 个 canonical 情绪键' };
+        if (!Object.keys(deltas).length) return { ok: false, summary: 'deltas 需要至少一个 canonical 情绪键' };
+        inputs = [{ kind: 'affectDelta', at: now, deltas, source: 'self' }];
+      } else if (kind === 'stress') {
+        if (config.loadEnabled !== true) return { ok: false, summary: 'loadEnabled 尚未开启。' };
+        const level = Number(args?.level);
+        if (!Number.isFinite(level) || level <= 0 || level > 1) return { ok: false, summary: 'level 必须在 0..1。' };
+        inputs = [{ kind: 'stressDose', level, at: now }];
+      } else if (kind === 'regulation') {
+        const strategy = String(args?.strategy || '');
+        if (!['reappraisal', 'suppression'].includes(strategy)) return { ok: false, summary: 'strategy 必须是 reappraisal 或 suppression。' };
+        inputs = [strategy === 'reappraisal' ? { kind: 'regulation', strategy, strength: clamp(Number(args?.strength ?? .5), 0, 1) } : { kind: 'regulation', strategy }];
+      } else if (kind === 'appraisal') {
+        const n = (key, fallback = 0) => clamp(Number(args?.[key] ?? fallback), key === 'goalImpact' ? -1 : 0, 1);
+        const appraisal = { goalImpact: n('goalImpact'), relevance: n('relevance'), certainty: n('certainty'), control: n('control'), agency: String(args?.agency || 'circumstance'), unexpectedness: n('unexpectedness') };
+        const strategy = String(args?.strategy || '');
+        if (strategy && !['reappraisal', 'distraction'].includes(strategy)) return { ok: false, summary: 'appraisal strategy 必须是 reappraisal 或 distraction。' };
+        inputs = [{ kind: 'appraisal', appraisal, ...(strategy ? { regulation: { strategy, strength: clamp(Number(args?.strength ?? .5), 0, 1) } } : {}) }];
+      } else if (kind === 'relation') {
+        const action = String(args?.action || 'event');
+        const partnerId = String(args?.partnerId || '').slice(0, 80);
+        if (action === 'query') {
+          const rels = st.bridge?.relations || {};
+          return { ok: true, summary: Object.values(rels).map((r) => `${r.partnerId} trust=${Number(r.trust || 0).toFixed(2)} closeness=${Number(r.closeness || 0).toFixed(2)} strain=${Number(r.strain || 0).toFixed(2)}`).join('\n') || '暂无关系。' };
+        }
+          if (!partnerId) return { ok: false, summary: 'relation 需要 partnerId。' };
+        const socialAppraisal = args?.appraisal && typeof args.appraisal === 'object' ? { appraisal: args.appraisal } : {};
+        inputs = action === 'define' ? [{ kind: 'relationDefine', partnerId, label: String(args?.label || '').slice(0, 120) }]
+          : action === 'select' ? [{ kind: 'relationSelect', partnerId }]
+            : action === 'remove' ? [{ kind: 'relationRemove', partnerId }]
+              : [{ kind: 'relationEvent', partnerId, type: String(args?.event || 'presence'), intensity: clamp(Number(args?.intensity ?? .7), 0, 1), ...socialAppraisal }];
+      } else return { ok: false, summary: 'kind 无效。' };
+      advanceScientific(st, config, inputs, now);
+      sessionCache.set(id, st); saveSessionState(id, st);
+      return { ok: true, summary: `已记录 ${kind} 报告。` };
+    } catch (error) { return { ok: false, summary: `报告失败：${errorMessage(error)}` }; }
+  },
+};
+
+const resetTool = {
+  name: 'psyche_state_reset',
+  description: '重置 canonical 状态的指定范围，默认重置全部状态。',
+  parameters: { type: 'object', properties: { scope: { type: 'string', enum: ['all', 'emotions', 'sleepiness', 'friction', 'schedule', 'events', 'config', 'relations'] } }, additionalProperties: false },
+  output: { schema: { type: 'object', properties: { ok: { type: 'boolean' }, summary: { type: 'string' } }, required: ['ok', 'summary'] }, render: (_args, value) => [{ type: 'text', text: value.summary }] },
+  async execute(args) {
+    try {
+      const id = toolSessionId; if (!id) return { ok: false, summary: '无法确定当前会话' };
+      const scope = String(args?.scope || 'all');
+      if (scope === 'all') { const fresh = defaultSessionState(id, config); sessionCache.set(id, fresh); saveSessionState(id, fresh); return { ok: true, summary: '已重置全部 canonical 状态。' }; }
+      const st = getSessionState(id); const now = Date.now();
+      if (scope === 'schedule') st.scheduleItems = [];
+      else if (scope === 'events') { st.activeEffects = []; st.eventLastHit = {}; st.eventLastMinute = {}; }
+      else if (scope === 'config') st.overrides = {};
+      else if (scope === 'relations') st.bridge = { ...(st.bridge || {}), relations: {}, activePartnerId: null };
+        else if (scope === 'sleepiness' && st.core) {
+          const fresh = defaultSessionState(id, config).core;
+          st.core = { ...st.core, S: fresh.S, sleepAt: now };
+        } else if (scope === 'friction' && st.core) {
+          st.core = { ...st.core, friction: 0, frictionAt: now };
+        } else if (scope === 'emotions' && st.core) {
+          const fresh = defaultSessionState(id, config).core;
+          st.core = { ...st.core, logits: fresh.logits, slow: fresh.slow, drift: fresh.drift, affectAt: now, driftAt: now };
+        }
+      st.updatedAt = now; sessionCache.set(id, st); saveSessionState(id, st);
+      return { ok: true, summary: `已重置 ${scope}。` };
+    } catch (error) { return { ok: false, summary: `重置失败：${errorMessage(error)}` }; }
   },
 };
 
@@ -1633,7 +1634,7 @@ function toolWhen({ agent }) {
     if (isSubagentSession(session)) return false;
     const sessionId = session ? session.id : undefined;
     if (typeof sessionId === 'string' && sessionId !== '') toolSessionId = sessionId;
-    if (!isWhitelisted(sessionId)) return false;
+    if (!isWhitelisted(sessionId, session)) return false;
     // 会话注入开关（/psyche off）：关闭时不展示工具。
     if (typeof sessionId === 'string' && sessionId !== '' && getSessionState(sessionId).injectionEnabled === false) return false;
     return true;
@@ -1653,40 +1654,61 @@ function onSessionEvent(session, event) {
   try {
     const sessionId = session && typeof session.id === 'string' ? session.id : '';
     // 子代理排除（P4b）与会话注入开关（/psyche off）：均跳过处理。
-    if (sessionId === '' || isSubagentSession(session) || !isWhitelisted(sessionId)) return;
+    if (sessionId === '' || isSubagentSession(session) || !isWhitelisted(sessionId, session)) return;
     if (getSessionState(sessionId).injectionEnabled === false) return;
     if (!event || typeof event !== 'object') return;
     const isUser = event.type === 'user/message'
       && event.data && typeof event.data === 'object'
       && event.data.source && typeof event.data.source === 'object' && event.data.source.kind === 'user';
     const isAssistant = event.type === 'assistant/message';
-    if (!isUser && !isAssistant) return;
+    const isTool = typeof event.type === 'string' && /tool|function/i.test(event.type);
+    if (!isUser && !isAssistant && !isTool) return;
     const text = textOfContent(event.data && typeof event.data === 'object' ? event.data.content : undefined);
-    if (text === '') return;
+    if ((isUser || isAssistant) && text === '') return;
     const now = Date.now();
     const state = getSessionState(sessionId);
 
     // 情节记忆草稿：追加当天文本（≤3000 字）；dayISO 缺省或非今天时重置（天切换在 provider 做，这里防御）。
     try {
-      const todayISO = timeInZone(now, config.timezone).dateISO;
-      if (typeof state.dayISO !== 'string' || state.dayISO === '' || state.dayISO !== todayISO) {
-        state.dayDraft = '';
-        state.dayISO = todayISO;
+      if (text !== '') {
+        const todayISO = timeInZone(now, config.timezone).dateISO;
+        if (typeof state.dayISO !== 'string' || state.dayISO === '' || state.dayISO !== todayISO) {
+          state.dayDraft = '';
+          state.dayISO = todayISO;
+        }
+        const draft = typeof state.dayDraft === 'string' ? state.dayDraft : '';
+        state.dayDraft = [...(draft + text)].slice(0, 3000).join('');
+        saveSessionState(sessionId, state);
       }
-      const draft = typeof state.dayDraft === 'string' ? state.dayDraft : '';
-      state.dayDraft = [...(draft + text)].slice(0, 3000).join('');
-      saveSessionState(sessionId, state);
     } catch (error) {
       recordError(`情节草稿累积失败：${errorMessage(error)}`);
     }
 
-    if (!isAssistant) return;
-    // 先把困倦感推进到回复时刻（按日程类型结算增减），再叠加回复消耗（正向=更困）。
-    const advE = advanceSleepiness(state, state.sleepinessCfg, mergedSchedule(sessionId), now, config.timezone, state.scheduleTypes);
-    state.sleepiness = advE.sleepiness;
-    state.sleepinessAt = advE.sleepinessAt;
-    state.sleepiness = drainForReply(state, state.sleepinessCfg, [...text].length);
-    state.sleepinessAt = now;
+    if (!isAssistant && !isTool) return;
+    const source = event.data && typeof event.data === 'object' ? event.data : {};
+    const runId = String(source.runId || source.messageId || event.runId || '').trim();
+    if (runId !== '') {
+      const recentRuns = Array.isArray(state.recentRuns) ? state.recentRuns : [];
+      if (recentRuns.includes(runId)) return;
+      state.recentRuns = [...recentRuns, runId].slice(-128);
+    }
+    const activity = currentActivity(mergedSchedule(sessionId), now, config.timezone);
+    const counts = isAssistant ? extractOutputs([{ role: 'assistant', content: event.data?.content }]) : null;
+    const inputs = counts ? [{ kind: 'output', runId: `${sessionId}:${now}`, text: counts.textLength, voice: counts.voiceChars, sticker: counts.stickerCount, media: counts.mediaCount }] : [];
+    if (config.hostSignalsEnabled === true) {
+      const factKind = source.toolFailure === true || source.error === true || source.ok === false || source.success === false
+        ? 'toolFailure'
+        : source.toolSuccess === true || source.ok === true || source.success === true
+          ? 'toolSuccess'
+          : source.deliveryFailure === true ? 'deliveryFailure' : source.deliverySuccess === true ? 'deliverySuccess' : null;
+      if (factKind) {
+        const fact = { kind: factKind, id: typeof (source.toolCallId || source.messageId) === 'string' ? (source.toolCallId || source.messageId) : `${sessionId}:${now}`, at: now };
+        const partition = partitionSignals(state.seenSignals || {}, [fact], now);
+        state.seenSignals = partition.nextSeen;
+        inputs.push(...hostSignalInputs(partition.fresh, now));
+      }
+    }
+    if (inputs.length > 0) advanceScientific(state, config, inputs, now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
     sessionCache.set(sessionId, state);
     saveSessionState(sessionId, state);
   } catch (error) {
@@ -1741,214 +1763,6 @@ function pickModel(agent, cfg) {
     }
   }
   return { provider, model };
-}
-
-/* ------------------------------------------------ 情绪自动更新（MOOD-V2） */
-
-/** 情绪更新提示词（中文，要求严格 JSON；MOOD-V2 §5.3.4 + 置信度门槛）。 */
-const EMOTION_PROMPT = '你是对话伙伴的内心情绪维护者。根据最近这段对话，更新你的情绪分布（8 类各为整数百分比，和为 100）。平静是默认状态，没有明显刺激时平静应占主导；正面互动提升愉悦，吵架/冒犯提升愤怒，坏消息/难过提升悲伤，担忧提升恐惧，反感提升厌恶，意外信息提升惊讶，不屑提升轻蔑。输出严格 JSON：{"emotions":{"愉悦":..,"悲伤":..,"愤怒":..,"平静":..,"恐惧":..,"厌恶":..,"惊讶":..,"轻蔑":..},"confidence":0..100}。confidence 表示你这次判断有多确定（0=完全不确定，100=非常确定）。';
-
-/** 剥掉 ```json 围栏（与 lib/memory.js 同款）。 */
-function stripFences(s) {
-  const t = String(s ?? '').trim();
-  const m = t.match(/```(?:json)?\s*([\s\S]*?)```/);
-  return m ? m[1].trim() : t;
-}
-
-/** 从流式 chunk 提取增量文本（与 lib/memory.js 的 chunkDelta 同款）。 */
-function chunkDelta(chunk) {
-  if (!chunk || typeof chunk !== 'object') return '';
-  if (typeof chunk.delta === 'string') return chunk.delta;
-  if (typeof chunk.text === 'string') return chunk.text;
-  if (typeof chunk.content === 'string') return chunk.content;
-  if (Array.isArray(chunk.content)) {
-    return chunk.content.map((c) => (c && typeof c.text === 'string' ? c.text : '')).join('');
-  }
-  if (Array.isArray(chunk.choices)) {
-    return chunk.choices
-      .map((c) => (c && c.delta && typeof c.delta.content === 'string' ? c.delta.content : ''))
-      .join('');
-  }
-  return '';
-}
-
-/**
- * 解析模型输出的严格 JSON 情绪更新：剥离围栏 → JSON.parse →
- * 取 emotions 的 8 个中文名键 → 数值钳 0..100 → 除 100 得分布；
- * confidence 经 lib parseConfidence（非法回 0）。
- * 返回 {values, reason, confidence}；任何一步失败返回 null（绝不 throw）。
- */
-function parseEmotionJson(text) {
-  try {
-    if (typeof text !== 'string' || text.trim() === '') return null;
-    const cleaned = stripFences(text);
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start === -1 || end <= start) return null;
-    const obj = JSON.parse(cleaned.slice(start, end + 1));
-    const emotions = obj && typeof obj === 'object' ? obj.emotions : null;
-    if (!emotions || typeof emotions !== 'object' || Array.isArray(emotions)) return null;
-    const values = {};
-    for (const id of EMOTION_IDS) {
-      const raw = emotions[EMOTION_NAMES[id]];
-      if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
-      values[id] = clamp(raw, 0, 100) / 100;
-    }
-    // 心情缘由链路已删除：reason 恒空串（仅兼容旧字段）。
-    const confidence = clamp(parseConfidence(obj.confidence), 0, 100);
-    return { values, reason: '', confidence };
-  } catch {
-    return null;
-  }
-}
-
-/** 按 blend 混合模型分布与当前分布（blend=模型权重；返回未归一分布）。 */
-function blendEmotions(modelValues, currentValues, blend) {
-  const weight = clamp(Number.isFinite(blend) ? blend : 0.6, 0, 1);
-  const out = {};
-  for (const id of EMOTION_IDS) {
-    out[id] = weight * (modelValues && Number.isFinite(modelValues[id]) ? modelValues[id] : 0)
-      + (1 - weight) * (currentValues && Number.isFinite(currentValues[id]) ? currentValues[id] : 0);
-  }
-  return out;
-}
-
-/**
- * 组装最近一次交互文本（MOOD-V2 §5.3.2）：最后一条 user/message
- * （source.kind==='user'）文本 ≤400 字 + 其后最后一条 assistant/message ≤400 字。
- */
-function recentExchange(session) {
-  try {
-    if (!session || typeof session.seq !== 'number' || typeof session.eventAt !== 'function') {
-      return { userText: '', assistantText: '' };
-    }
-    const events = [];
-    let scanned = 0;
-    for (let seq = session.seq - 1; seq >= 0 && scanned < SCAN_MAX_EVENTS; seq--, scanned++) {
-      const event = session.eventAt(seq);
-      if (event && typeof event === 'object') events.push({ seq, event });
-    }
-    let userSeq = -1;
-    let userText = '';
-    for (const entry of events) {
-      const { seq, event } = entry;
-      const source = event.data && typeof event.data === 'object' ? event.data.source : undefined;
-      if (event.type === 'user/message' && source && typeof source === 'object' && source.kind === 'user') {
-        userText = [...textOfContent(event.data.content)].slice(0, 400).join('');
-        userSeq = seq;
-        break;
-      }
-    }
-    if (userText === '') return { userText: '', assistantText: '' };
-    let assistantText = '';
-    for (const entry of events) {
-      if (entry.seq > userSeq && entry.event.type === 'assistant/message') {
-        assistantText = [...textOfContent(entry.event.data && typeof entry.event.data === 'object' ? entry.event.data.content : undefined)].slice(0, 400).join('');
-        break;
-      }
-    }
-    return { userText, assistantText };
-  } catch {
-    return { userText: '', assistantText: '' };
-  }
-}
-
-/** 流式调用 llm 并拼接文本（复用 extractMemories 的消费方式）。 */
-async function streamText(llm, selection, messages, signal) {
-  const args = { messages };
-  if (selection && typeof selection === 'object') {
-    if (typeof selection.provider === 'string' && selection.provider !== '') args.provider = selection.provider;
-    if (typeof selection.model === 'string' && selection.model !== '') args.model = selection.model;
-  }
-  let iter;
-  try {
-    iter = signal ? llm.stream(args, signal) : llm.stream(args);
-  } catch {
-    return '';
-  }
-  if (!iter || typeof iter[Symbol.asyncIterator] !== 'function') return '';
-  let buffer = '';
-  for await (const chunk of iter) {
-    if (signal && signal.aborted) return '';
-    const delta = chunkDelta(chunk);
-    if (typeof delta === 'string') buffer += delta;
-    if (buffer.length > 200000) buffer = buffer.slice(-100000);
-  }
-  return buffer;
-}
-
-/**
- * 情绪自动更新（MOOD-V2 §5.3）：turn-stopping 中 fire-and-forget；
- * 仅白名单 + updateEnabled + debounce 通过时执行；失败只记 errors，心情不变。
- */
-function scheduleEmotionUpdate(ctx, agent, sessionId) {
-  try {
-    const emo = config.emotions;
-    if (!emo || emo.updateEnabled !== true) return;
-    if (!ctx.llm) {
-      recordError('情绪自动更新未执行：llm 不可用');
-      return;
-    }
-    const now = Date.now();
-    const state = getSessionState(sessionId);
-    const debounceMinutes = clamp(Number(emo.debounceMinutes ?? 2), 0.05, 1440);
-    const debounceMs = debounceMinutes * 60_000;
-    const last = state.lastMoodUpdate && Number.isFinite(state.lastMoodUpdate.at) ? state.lastMoodUpdate.at : 0;
-    if (last > 0 && now - last < debounceMs) return;
-    const { userText, assistantText } = recentExchange(agent.session);
-    if (userText === '') return;
-    const exchange = assistantText === '' ? userText : `${userText}\n${assistantText}`;
-    const selection = pickModel(agent, emo);
-    // M7 防抖占位：调度时立即写 lastMoodUpdate.at（reason 保持旧值）并落盘，
-    // 防止慢模型期间重叠调度导致双写；异步完成后回填 reason/emotions 再存。
-    state.lastMoodUpdate = {
-      at: now,
-      reason: (state.lastMoodUpdate && typeof state.lastMoodUpdate.reason === 'string') ? state.lastMoodUpdate.reason : '',
-    };
-    sessionCache.set(sessionId, state);
-    saveSessionState(sessionId, state);
-    const controller = new AbortController();
-    const timeoutMs = clamp(Number(emo.timeoutMs) || 8000, 1000, 60000);
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    streamText(ctx.llm, selection, [
-      { role: 'system', content: [{ type: 'text', text: EMOTION_PROMPT }] },
-      { role: 'user', content: [{ type: 'text', text: exchange }] },
-    ], controller.signal)
-      .then((text) => {
-        clearTimeout(timer);
-        if (typeof text !== 'string' || text === '') return;
-        const parsed = parseEmotionJson(text);
-        if (!parsed) {
-          recordError('情绪自动更新：模型输出不是严格 JSON，心情保持不变');
-          return;
-        }
-        // 置信度门槛（透明与可预见 P3）：低于 minConfidence 跳过本次更新，
-        // 状态与 moodHistory 均不写；记 toolLog 不算错误。
-        const minConfidence = clamp(Number((config.emotions && config.emotions.minConfidence) ?? 50), 0, 100);
-        if (parsed.confidence < minConfidence) {
-          recordTool(sessionId, 'emotion-skip', `情绪更新置信度过低（${parsed.confidence}<${minConfidence}），已跳过`);
-          return;
-        }
-        const fresh = getSessionState(sessionId);
-        const nowMs = Date.now();
-        const adv = advanceEmotions(fresh.emotionCategories, fresh.emotions, fresh.updatedAt, nowMs);
-        const mixed = blendEmotions(parsed.values, adv.values, emo.blend);
-        fresh.emotions = normalizeEmotions(mixed);
-        fresh.updatedAt = nowMs;
-        fresh.lastMoodUpdate = { at: nowMs, reason: '' };
-        // 心情历史（透明与可预见）：最新在前，lib sanitize 落盘时裁到 10 条；缘由链路已删除（reason 恒空）。
-        if (!Array.isArray(fresh.moodHistory)) fresh.moodHistory = [];
-        fresh.moodHistory.unshift({ at: nowMs, reason: '' });
-        sessionCache.set(sessionId, fresh);
-        saveSessionState(sessionId, fresh);
-      })
-      .catch((error) => {
-        clearTimeout(timer);
-        recordError(`情绪自动更新失败：${errorMessage(error)}`);
-      });
-  } catch (error) {
-    recordError(`情绪自动更新失败：${errorMessage(error)}`);
-  }
 }
 
 /* ------------------------------------------------------------ HTTP 路由 */
@@ -2009,8 +1823,6 @@ async function handleState(ctx, request) {
     } catch (error) {
       recordError(`当前时刻计算失败：${errorMessage(error)}`);
     }
-    // 心情历史（透明与可预见）：state 直接透传；无会话为空数组。
-    const moodHistory = state && Array.isArray(state.moodHistory) ? state.moodHistory : [];
     // 情节记忆（EPISODIC-MEMORY §5）：面板展示——episodic 配置 + episodes 截前 50，
     // 每项追加 budget（episodeBudget）与 vividness（当前字数/预算）计算字段。
     const episodic = state && state.episodic && typeof state.episodic === 'object' ? state.episodic : null;
@@ -2053,7 +1865,7 @@ async function handleState(ctx, request) {
     } else {
       diagnosticsForState.lastInjection = {};
     }
-    return json({ ok: true, config, schedule, sessions, state, today, now, moodHistory, episodic, episodes, eventPreview, diagnostics: diagnosticsForState });
+    return json({ ok: true, config, schedule, sessions, state, today, now, episodic, episodes, eventPreview, diagnostics: diagnosticsForState });
   } catch (error) {
     recordError(`/state 失败：${errorMessage(error)}`);
     return json({
@@ -2064,7 +1876,6 @@ async function handleState(ctx, request) {
       state: null,
       today: { dateISO: '', weekdayName: '', items: [] },
       now: { hhmm: '', weekdayName: '', active: null, next: null },
-      moodHistory: [],
       episodic: null,
       episodes: [],
       eventPreview: { enabled: false, rows: [] },
@@ -2322,102 +2133,19 @@ async function handleSession(_ctx, request) {
   const state = getSessionState(sessionId);
   const now = Date.now();
   let touched = false;
-  let emotionTouched = false;
-  // 困倦感：数字 = 直接值（0..100）；对象 sleepinessCfg = {drainPerReplyChar}（正向=更困）。
-  // 兼容旧 energy 键：数字 → sleepiness = 100 − x；对象 energy.drainPerReplyChar → sleepinessCfg。
-  if (typeof patch.sleepiness === 'number' && Number.isFinite(patch.sleepiness)) {
-    state.sleepiness = clamp(patch.sleepiness, 0, 100);
-    state.sleepinessAt = now;
-    touched = true;
-  } else if (typeof patch.energy === 'number' && Number.isFinite(patch.energy)) {
-    state.sleepiness = clamp(100 - patch.energy, 0, 100);
-    state.sleepinessAt = now;
+  if (patch.core && typeof patch.core === 'object' && !Array.isArray(patch.core)) {
+    state.overrides = { ...(state.overrides || {}), ...patch.core };
     touched = true;
   }
-  if (patch.sleepinessCfg !== null && typeof patch.sleepinessCfg === 'object' && !Array.isArray(patch.sleepinessCfg)) {
-    // 只增不减模型：{drainPerReplyChar, idlePerHour} 两键（idlePerHour=空闲每小时增长，0..20）。
-    const clean = sanitizeSleepinessCfg(patch.sleepinessCfg);
-    if (typeof patch.sleepinessCfg.idlePerHour === 'number' && Number.isFinite(patch.sleepinessCfg.idlePerHour)) {
-      clean.idlePerHour = clamp(patch.sleepinessCfg.idlePerHour, 0, 20);
-    }
-    state.sleepinessCfg = clean;
-    touched = true;
-  } else if (patch.energy !== null && typeof patch.energy === 'object' && !Array.isArray(patch.energy)) {
-    state.sleepinessCfg = sanitizeSleepinessCfg({ drainPerReplyChar: patch.energy.drainPerReplyChar });
-    touched = true;
+  for (const key of ['age', 'voiceOutput', 'stickersOutput']) {
+    if (patch[key] !== undefined) { state.overrides = { ...(state.overrides || {}), [key]: patch[key] }; touched = true; }
   }
-  // 会话人格（按会话覆盖全局 persona）：string → trim → 截断 2000 字。
-  if (typeof patch.persona === 'string') {
-    state.persona = [...patch.persona.trim()].slice(0, 2000).join('');
-    touched = true;
-  }
-  // 会话级设置（SESSION-SCOPED §3）：各自 sanitize 后写入会话状态。
-  if (typeof patch.personaEnabled === 'boolean') {
-    state.personaEnabled = patch.personaEnabled;
-    touched = true;
-  }
-  if (typeof patch.randomEventsEnabled === 'boolean') {
-    state.randomEventsEnabled = patch.randomEventsEnabled;
-    touched = true;
-  }
-  if (patch.randomEvents !== undefined && patch.randomEvents !== null) {
-    // 明确拒绝（不再静默 sanitize 丢弃）：逐条校验 + 组校验，全合法才写入。
-    if (!Array.isArray(patch.randomEvents)) {
-      return badRequest('session-invalid', 'randomEvents 必须是数组');
-    }
-    if (patch.randomEvents.length > 50) {
-      return badRequest('session-invalid', 'randomEvents 不能超过 50 个');
-    }
-    for (const event of patch.randomEvents) {
-      if (event === null || typeof event !== 'object' || Array.isArray(event)) {
-        return badRequest('session-invalid', 'randomEvents 条目必须是对象');
-      }
-      if (typeof event.id !== 'string' || event.id.trim() === '') {
-        return badRequest('session-invalid', 'randomEvents 条目缺少 id');
-      }
-      if (typeof event.name !== 'string' || event.name.trim() === '') {
-        return badRequest('session-invalid', 'randomEvents 条目缺少 name');
-      }
-      if (typeof event.text !== 'string' || event.text.trim() === '') {
-        return badRequest('session-invalid', `randomEvents 条目「${event.name}」缺少 text`);
-      }
-      if (typeof event.cron === 'string' && event.cron.trim() !== '' && parseCron(event.cron.trim()) === null) {
-        return badRequest('session-invalid', `randomEvents 条目「${event.name}」的 cron 无效`);
-      }
-    }
-    try {
-      const group = validateEventGroups(patch.randomEvents);
-      if (group && group.ok === false) {
-        return badRequest('session-invalid', group.error || '随机事件互斥组配置无效');
-      }
-    } catch (error) {
-      recordError(`事件组校验失败：${errorMessage(error)}`);
-    }
-    state.randomEvents = sanitizeEvents(patch.randomEvents);
-    touched = true;
-  }
-  if (patch.emotionCategories !== undefined && patch.emotionCategories !== null) {
-    state.emotionCategories = sanitizeEmotionConfig({ categories: patch.emotionCategories }).categories;
-    state.updatedAt = now; // 新保持时长自此刻生效。
-    touched = true;
-  }
-  // 会话级日程类型速率：数组 → 按 id 与现有合并（提供的替换、未提供的保留）→ sanitize 写入。
-  if (patch.scheduleTypes !== undefined && patch.scheduleTypes !== null) {
-    if (!Array.isArray(patch.scheduleTypes)) {
-      return badRequest('session-invalid', 'scheduleTypes 必须是数组');
-    }
-    const current = Array.isArray(state.scheduleTypes) ? state.scheduleTypes : [];
-    const merged = current.map((type) => ({ ...type }));
-    for (const incoming of patch.scheduleTypes) {
-      if (incoming === null || typeof incoming !== 'object' || Array.isArray(incoming) || typeof incoming.id !== 'string' || incoming.id === '') {
-        return badRequest('session-invalid', 'scheduleTypes 条目必须是含 id 的对象');
-      }
-      const index = merged.findIndex((type) => type.id === incoming.id);
-      if (index === -1) merged.push({ ...incoming });
-      else merged[index] = { ...merged[index], ...incoming };
-    }
-    state.scheduleTypes = sanitizeScheduleTypes(merged);
-    touched = true;
+  if (typeof patch.persona === 'string') { state.persona = [...patch.persona.trim()].slice(0, 2000).join(''); touched = true; }
+  if (typeof patch.personaEnabled === 'boolean') { state.personaEnabled = patch.personaEnabled; touched = true; }
+  if (typeof patch.randomEventsEnabled === 'boolean') { state.randomEventsEnabled = patch.randomEventsEnabled; touched = true; }
+  if (patch.randomEvents !== undefined) {
+    if (!Array.isArray(patch.randomEvents) || patch.randomEvents.length > 50) return badRequest('session-invalid', 'randomEvents 必须是最多 50 项的数组');
+    state.randomEvents = sanitizeEvents(patch.randomEvents); touched = true;
   }
   // 情节记忆配置（EPISODIC-MEMORY §5）：逐字段钳制。
   if (patch.episodic !== null && typeof patch.episodic === 'object' && !Array.isArray(patch.episodic)) {
@@ -2432,18 +2160,6 @@ async function handleSession(_ctx, request) {
     };
     touched = true;
   }
-  // 情绪部分更新（MOOD-V2 §5.5）：唯一口径 0..1 分数（客户端已 ÷100 发送），逐值钳制后整体归一。
-  if (patch.emotions !== null && typeof patch.emotions === 'object' && !Array.isArray(patch.emotions)) {
-    for (const id of EMOTION_IDS) {
-      const raw = patch.emotions[id];
-      if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
-      state.emotions[id] = clamp(raw, 0, 1);
-      touched = true;
-      emotionTouched = true;
-    }
-    if (emotionTouched) state.emotions = normalizeEmotions(state.emotions);
-  }
-  if (emotionTouched) state.updatedAt = now;
   if (touched) {
     if (!saveSessionState(sessionId, state)) {
       return json({ ok: false, code: 'save-failed', error: '状态保存失败' }, 500);
@@ -2505,6 +2221,16 @@ async function handleMemory(_ctx, request) {
   }
   sessionCache.set(sessionId, state);
   return json({ ok: true, memories: state.memories });
+}
+
+async function handleTrace(_ctx, request) {
+  const sessionId = (() => { try { return new URL(request.url ?? '', 'http://localhost').searchParams.get('session') || ''; } catch { return ''; } })();
+  if (!sessionId || !isWhitelisted(sessionId)) return json({ ok: false, code: 'not-whitelisted', error: '会话不在白名单内' }, 403);
+  if (request.method === 'GET' || request.method === 'HEAD') return json({ ok: true, enabled: config.traceEnabled === true, archive: { format: 'psyche-flow/dsh-trace-1', frames: getScientificTrace(sessionId) } });
+  const body = await readJsonBody(request);
+  if (body?.action === 'clear') { clearScientificTrace(sessionId); return json({ ok: true }); }
+  if (body?.action === 'verify' && body.archive) { try { verifyScientificTrace(body.archive); return json({ ok: true, verified: true }); } catch (error) { return json({ ok: false, verified: false, error: errorMessage(error) }, 400); } }
+  return badRequest('trace-invalid', 'action 必须是 clear 或 verify');
 }
 
 async function handleDiagnostics(_ctx, request) {
@@ -2773,8 +2499,6 @@ function makeTurnStopping(ctx) {
         }
       }
 
-      // ② 情绪自动更新（fire-and-forget，默认开）。
-      scheduleEmotionUpdate(ctx, agent, sessionId);
     } catch (error) {
       recordError(`turn-stopping 处理失败：${errorMessage(error)}`);
     }
@@ -2821,6 +2545,7 @@ function mount(ctx) {
         register('/session', (request) => handleSession(ctx, request)),
         register('/memory', (request) => handleMemory(ctx, request)),
         register('/diagnostics', (request) => handleDiagnostics(ctx, request)),
+        register('/trace', (request) => handleTrace(ctx, request)),
         register('/titles', (request) => handleTitles(ctx, request)),
         register('/export', (request) => handleExport(ctx, request)),
         register('/import', (request) => handleImport(ctx, request)),
@@ -2835,41 +2560,11 @@ function mount(ctx) {
     recordMountFailure('routes', error);
   }
 
-  try {
-    ctx.effect(() => ctx.tools.register(appraisalTool, { when: toolWhen }), `${name}: tool: psyche_appraise`);
-  } catch (error) { recordMountFailure('tool: psyche_appraise', error); }
-  try { ctx.effect(() => ctx.tools.register(relationTool, { when: toolWhen }), `${name}: tool: psyche_relation`);
-  } catch (error) { recordMountFailure('tool: psyche_relation', error); }
-  try {
-    ctx.effect(() => ctx.tools.register(scheduleSetTool, { when: toolWhen }), `${name}: tool: psyche_schedule_set`);
-  } catch (error) {
-    recordMountFailure('tool:psyche_schedule_set', error);
-  }
-  try {
-    ctx.effect(() => ctx.tools.register(scheduleQueryTool, { when: toolWhen }), `${name}: tool: psyche_schedule_query`);
-  } catch (error) {
-    recordMountFailure('tool:psyche_schedule_query', error);
-  }
-  try {
-    ctx.effect(() => ctx.tools.register(eventSetTool, { when: toolWhen }), `${name}: tool: psyche_event_set`);
-  } catch (error) {
-    recordMountFailure('tool:psyche_event_set', error);
-  }
-  try {
-    ctx.effect(() => ctx.tools.register(eventQueryTool, { when: toolWhen }), `${name}: tool: psyche_event_query`);
-  } catch (error) {
-    recordMountFailure('tool:psyche_event_query', error);
-  }
-  try {
-    ctx.effect(() => ctx.tools.register(configSetTool, { when: toolWhen }), `${name}: tool: psyche_config_set`);
-  } catch (error) {
-    recordMountFailure('tool:psyche_config_set', error);
-  }
-  try {
-    ctx.effect(() => ctx.tools.register(configQueryTool, { when: toolWhen }), `${name}: tool: psyche_config_query`);
-  } catch (error) {
-    recordMountFailure('tool:psyche_config_query', error);
-  }
+  try { ctx.effect(() => ctx.tools.register(reportTool, { when: toolWhen }), `${name}: tool: psyche_report`); } catch (error) { recordMountFailure('tool: psyche_report', error); }
+  try { ctx.effect(() => ctx.tools.register(resetTool, { when: toolWhen }), `${name}: tool: psyche_state_reset`); } catch (error) { recordMountFailure('tool: psyche_state_reset', error); }
+  try { ctx.effect(() => ctx.tools.register(scheduleTool, { when: toolWhen }), `${name}: tool: psyche_schedule`); } catch (error) { recordMountFailure('tool: psyche_schedule', error); }
+  try { ctx.effect(() => ctx.tools.register(eventTool, { when: toolWhen }), `${name}: tool: psyche_event`); } catch (error) { recordMountFailure('tool: psyche_event', error); }
+  try { ctx.effect(() => ctx.tools.register(configTool, { when: toolWhen }), `${name}: tool: psyche_config`); } catch (error) { recordMountFailure('tool: psyche_config', error); }
   try {
     ctx.effect(() => ctx.tools.register(chatSearchTool, { when: toolWhen }), `${name}: tool: psyche_chat_search`);
   } catch (error) {
@@ -2895,16 +2590,46 @@ function mount(ctx) {
       apply(c) {
         c.effect(() => c.commands.register({
           name: 'psyche',
-          description: '心灵流动：在本会话打开/关闭状态注入（/psyche off|on|auto）',
-          input: { hint: 'off 关闭 / on 打开 / auto 恢复默认；留空查看状态' },
+          description: '心灵流动：查看状态、调试、trace/replay，或控制本会话注入',
+          input: { hint: 'status|mood|verbose|schedule|diagnostics|trace|replay|reset core|off|on|auto|help' },
           handler: (inv) => {
             try {
               const session = inv && inv.agent && inv.agent.session;
               const arg = String((inv && inv.rawInput) || '').trim().toLowerCase();
               const id = session && typeof session.id === 'string' ? session.id : '';
               if (id === '') return { kind: 'error', text: '无法确定当前会话' };
-              if (!isWhitelisted(id)) return { kind: 'success', text: '本会话不在白名单内，心灵流动未生效。' };
+              if (!isWhitelisted(id, session)) return { kind: 'success', text: '本会话不在白名单内，心灵流动未生效。' };
               const st = getSessionState(id);
+              const parts = arg.split(/\s+/).filter(Boolean);
+              const sub = parts[0] || 'status';
+              if (sub === 'help') return { kind: 'success', text: '用法：/psyche [status|mood|verbose|schedule|diagnostics|trace|replay|reset core|off|on|auto]' };
+              if (sub === 'trace' || sub === 'replay') {
+                const frames = getScientificTrace(id);
+                if (sub === 'replay') {
+                  try { verifyScientificTrace({ format: 'psyche-flow/dsh-trace-1', frames }); return { kind: 'success', text: `Replay matched ${frames.length}/${frames.length} frames。Live state unchanged。` }; }
+                  catch (error) { return { kind: 'error', text: `Replay failed：${errorMessage(error)}` }; }
+                }
+                return { kind: 'success', text: frames.length === 0 ? '暂无 trace frame。' : `Trace frames：${frames.length}\n${frames.slice(-8).reverse().map((frame) => `${new Date(frame.input.now).toISOString()} · ${frame.source || 'transition'} · S=${Number(frame.expected?.core?.S || 0).toFixed(1)}`).join('\n')}` };
+              }
+              if (sub === 'diagnostics') return { kind: 'success', text: JSON.stringify(publicDiagnostics(), null, 2) };
+              if ((sub === 'reset' && parts[1] === 'core') || (sub === 'mood' && parts[1] === 'reset')) {
+                const fresh = defaultSessionState(id, config);
+                st.core = fresh.core; st.bridge = null; st.lastOutput = null; st.activeEffects = [];
+                st.updatedAt = Date.now(); sessionCache.set(id, st); saveSessionState(id, st);
+                clearScientificTrace(id);
+                return { kind: 'success', text: '已重置动态 canonical core。' };
+              }
+              if (sub === 'mood' || sub === 'verbose' || sub === 'schedule' || sub === 'status') {
+                const view = advancedStateView(id) || st;
+                const output = view.lastOutput || {};
+                if (sub === 'schedule') return { kind: 'success', text: formatScheduleText(mergedSchedule(id), 'today', Date.now(), config.timezone) || '暂无日程安排。' };
+                const intensities = output.intensities || {};
+                const mood = Object.entries(intensities).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 8).map(([key, value]) => `${key} ${(Number(value) * 100).toFixed(1)}%`).join('，');
+                const summary = `状态：${mood || '暂无情绪数据'}\n困倦度：${Number(output.sleepiness || 0).toFixed(2)}\n摩擦度：${Number(output.friction || 0).toFixed(2)}`;
+                if (sub === 'mood') return { kind: 'success', text: summary };
+                if (sub === 'verbose') return { kind: 'success', text: `${summary}\ncore：${JSON.stringify(view.core)}\nbridge：${JSON.stringify(view.bridge)}` };
+                return { kind: 'success', text: summary + '\n提示：/psyche mood、/psyche verbose、/psyche schedule' };
+              }
               if (arg === '') {
                 return {
                   kind: 'success',
@@ -2948,13 +2673,4 @@ export function apply(ctx) {
 }
 
 /** 仅供测试使用的内部工具（MOOD-V2 §5 测试要求；运行时不承诺稳定）。 */
-export const __test = {
-  parseEmotionJson,
-  blendEmotions,
-  recentExchange,
-};
-
-
-
-
-
+export const __test = {};

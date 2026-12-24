@@ -2,6 +2,33 @@
 
 宿主适配位于 `index.js`，状态转换与关系模型位于 `lib/`。这些模块对相同状态、时间、配置和事件给出相同结果。
 
+## 与 OpenClaw 的内核对齐
+
+DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一次 `advance()`，由桥接层统一处理评价、情绪增量、关系事件、睡眠状态、日程活动、allostatic load、PRC/zeitgeber 和显示层睡眠修正。渲染层只读取这一轮快照，不再自行重新计算科学情绪。
+
+科学情绪使用八个独立强度键：`joy`、`trust`、`fear`、`surprise`、`sadness`、`disgust`、`anger`、`anticipation`。它们不要求总和为 1，也不使用旧版 `calm`/`contempt` 作为内核维度。旧字段不再存在，所有输入直接使用 canonical 结构。
+
+会话状态的科学内核使用以下字段：
+
+- `core` 保存 Core 的 logits、双过程睡眠压力 `S`、friction 和时间锚点。
+- `bridge` 保存关系、support buffer、allostatic load、PRC phase、重复报告衰减和 cue ledger。
+- `lastOutput` 是面板和注入共用的冻结 transition snapshot，包含 `intensities`、`sleepiness`、`friction` 和关系表达结果。
+
+升级时不会迁移旧情绪分布或旧事件字段。请导出数据后重新初始化会话。随机事件直接使用 `emotionDelta`。
+
+核心人格现在接受 OpenClaw 随附人格表中的全部 ID，包括文学人物和 AI 角色预设，也接受完整的自定义 Big Five 向量。配置清洗遇到未知 ID 时会回退到 `moderate`。默认日程包含工作日睡眠和三餐时间窗，默认随机事件是采用 OpenClaw 参数的 `good-sleep`、`nightmare` 和 `small-joy`。
+
+## 与 OpenClaw 仍然不同的部分
+
+这些差异来自宿主能力，不改变科学内核。
+
+- DSH 通过 Cordis 插件、HTTP 路由和设置面板接入。OpenClaw 通过原生 plugin API、hooks、commands 和 CLI 接入。
+- DSH 保留本地碎片记忆、情节记忆和聊天检索，同时注册与 OpenClaw 对齐的五个聚合工具 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset`。OpenClaw 的同名工具由原生工具注册器提供。
+- 日程清洗和 Bridge 入口已接受 canonical `kind` 与 `intensity`，DSH 的展示层同时保留宿主 `type` 标签。时间推进会生成 OpenClaw 风格的历史 rate intervals，并在 cue onset 触发 PRC。
+- DSH 已迁入 `traceEnabled`、确定性 trace replay、host signals、sender provenance、voice/sticker/media output rates、per-session core overrides、age modulation、initial sleepiness 和 assistant run 去重。
+- DSH 的白名单仍由插件面板管理。`trustHostSender` 只在宿主标记 `external_user` 且提供 sender id 时生效，不能替代宿主本身的身份校验。
+- `/psyche` 指令支持 `status`、`mood`、`verbose`、`schedule`、`diagnostics`、`trace`、`replay`、`reset core`、`mood reset`、`off`、`on` 和 `auto`。
+
 ## 提示词注入
 
 只有白名单会话收到有界状态块，内容包括人格、情绪、睡眠压力、日程、关系提示和召回记忆。状态保存在本地，并在下一次提示构建时刷新。
@@ -12,7 +39,7 @@
 
 ## 评价与关系
 
-`psyche_appraise` 根据目标影响、相关性、确定性、可控程度和归因生成有界情绪事件。人格会改变负面事件的主观控制感。`psyche_relation` 让信任、亲密度和压力长期演化。支持会缓冲负面情绪，失约、冲突和拒绝会建立修复目标，道歉、补偿和后续履约分阶段处理。
+`psyche_report` 根据目标影响、相关性、确定性、可控程度和归因生成有界情绪事件，也能推进压力、调节和关系事件。人格会改变负面事件的主观控制感。支持会缓冲负面情绪，失约、冲突和拒绝会建立修复目标，道歉、补偿和后续履约分阶段处理。
 
 ## 科学边界
 
