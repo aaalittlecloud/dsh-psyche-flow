@@ -85,7 +85,7 @@ import {
 } from './lib/memory.mjs';
 import { renderInjection } from './lib/budget.mjs';
 import { coreConfigFor, initialState, sanitizeState, step as coreStep } from './lib/openclaw-core.mjs';
-import { sanitizeRelations, upsertRelation, evolveRelation, learnTrust } from './lib/openclaw-relation.mjs';
+import { sanitizeRelations, gateRelations, applyNegativeBuffer } from './lib/openclaw-relation.mjs';
 
 export const name = 'psyche-flow';
 // 所有直接访问的 ctx 服务都必须声明：Cordis 的 ctx 是代理对象，
@@ -470,6 +470,11 @@ function provider(assembly) {
 
     const now = Date.now();
     let state = getSessionState(sessionId);
+    if (state.relations && typeof state.relations === 'object') {
+      const evolved = gateRelations([], sanitizeRelations(state.relations, now), state.activePartnerId ?? null, now);
+      state.relations = evolved.relations;
+      state.activePartnerId = evolved.activePartnerId;
+    }
     // 会话注入开关（/psyche off）：关闭时不注入（白名单仍保留）。
     if (state.injectionEnabled === false) return '';
     const persistedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : now;
@@ -1595,17 +1600,24 @@ const appraisalTool = {
 };
 const relationTool = {
   name: 'psyche_relation',
-  description: '记录关系中的可观察事件，并更新信任、亲密度和关系压力。使用 support/presence/disclosure/affection/breach/apology/restitution/followThrough。',
+  description: '记录关系中的可观察事件，并按 OpenClaw 关系模型更新信任、亲密度、压力和修复状态。支持 support/presence/disclosure/affection/breach/apology/restitution/followThrough/conflict/rejection。',
   parameters: { type: 'object', properties: {
-    partnerId: { type: 'string' }, label: { type: 'string' }, event: { type: 'string', enum: ['support','presence','disclosure','affection','breach','apology','restitution','followThrough','conflict','rejection'] }, evidence: { type: 'number', description: '证据强度，0 到 1' },
+    partnerId: { type: 'string' }, label: { type: 'string' }, event: { type: 'string', enum: ['support','presence','disclosure','affection','breach','apology','restitution','followThrough','conflict','rejection'] }, evidence: { type: 'number', description: '证据强度，0 到 1' }, appraisal: { type: 'object', description: '可选认知评价，含 goalImpact/relevance/certainty/control/agency/unexpectedness' },
   }, required: ['partnerId','event'], additionalProperties: false },
   async execute(_id, args) {
     try {
       const id=toolSessionId; if(!id) return {ok:false,summary:'无法确定当前会话'}; const st=getSessionState(id); const now=Date.now();
-      let relations=sanitizeRelations(st.relations,now); const partner=String(args?.partnerId??'').slice(0,80); const event=String(args?.event??''); const evidence=clamp(Number(args?.evidence??.7),0,1);
-      const prev=relations[partner]; const base=prev?evolveRelation(prev,now):undefined; relations=upsertRelation(relations,{partnerId:partner,label:args?.label}); const r=relations[partner];
-      const next={...r,interactions:r.interactions+1,lastContactAt:now,evolvedAt:now,trust:learnTrust(base?.trust??r.trust,event,evidence),closeness:clamp(r.closeness+(['disclosure','affection','support'].includes(event)?.08:0)-(['conflict','rejection','breach'].includes(event)?.06:0),0,1),strain:clamp(r.strain+(['conflict','rejection','breach'].includes(event)?.15:0)-(['support','apology','restitution'].includes(event)?.1:0),0,1)};
-      st.relations=relations; st.relations[partner]=next; sessionCache.set(id,st); saveSessionState(id,st); return {ok:true,summary:`已记录关系事件 ${event}，信任 ${next.trust.toFixed(2)}，亲密度 ${next.closeness.toFixed(2)}，压力 ${next.strain.toFixed(2)}`};
+      const partner=String(args?.partnerId??'').slice(0,80); const event=String(args?.event??''); const evidence=clamp(Number(args?.evidence??.7),0,1);
+      const relations=sanitizeRelations(st.relations,now); const cfg=coreConfigFor({ profile: typeof config.persona==='string'&&config.persona?config.persona:'moderate' });
+      const raw=args?.appraisal && typeof args.appraisal==='object' ? args.appraisal : null;
+      const op={op:'event',partnerId:partner,eventType:event,intensity:evidence, ...(args?.label?{label:String(args.label)}:{}), ...(raw?{appraisal:raw}: {})};
+      const gate=gateRelations([op],relations,partner,now,{personality:cfg.personality});
+      st.relations=gate.relations; st.activePartnerId=gate.activePartnerId; sessionCache.set(id,st); saveSessionState(id,st);
+      const t=now; const prev=st.coreState?sanitizeState(st.coreState,cfg,t):initialState(cfg,t); const events=[];
+      for(const [emotion,magnitude] of Object.entries(gate.deltas)) events.push({kind:'affect',emotion,magnitude});
+      if(gate.negativeKeep<1) events.push({kind:'affectRecovery',strength:1-gate.negativeKeep});
+      events.push({kind:'localHour',hour:new Date(t).getHours()}); const out=coreStep(prev,t,cfg,events); st.coreState=out.state; st.emotions=Object.fromEntries(Object.entries(out.intensities).filter(([x])=>['joy','sadness','anger','calm','fear','disgust','surprise','contempt'].includes(x))); sessionCache.set(id,st); saveSessionState(id,st);
+      const r=st.relations[partner]; return {ok:true,summary:`已记录 ${event}，信任 ${r?.trust.toFixed(2)}，亲密度 ${r?.closeness.toFixed(2)}，压力 ${r?.strain.toFixed(2)}${gate.expression?`，表达层 ${gate.expression.style}/${gate.expression.disclosure}`:''}`};
     } catch(error){recordError(`psyche_relation 执行失败：${errorMessage(error)}`);return {ok:false,summary:'关系事件记录失败'};}
   },
 };
