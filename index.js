@@ -1580,7 +1580,7 @@ const appraisalTool = {
     agency: { type: 'string', enum: ['self', 'other', 'circumstance'] },
     note: { type: 'string', description: '不含隐私的简短事件摘要' },
   }, required: ['goalImpact', 'relevance', 'certainty', 'control'], additionalProperties: false },
-  async execute(_id, args) {
+  async execute(args) {
     try {
       const id = toolSessionId; if (!id) return { ok:false, summary:'无法确定当前会话' };
       const st = getSessionState(id); const n = k => clamp(Number(args?.[k]), 0, 1);
@@ -1605,7 +1605,7 @@ const relationTool = {
   parameters: { type: 'object', properties: {
     partnerId: { type: 'string' }, label: { type: 'string' }, event: { type: 'string', enum: ['support','presence','disclosure','affection','breach','apology','restitution','followThrough','conflict','rejection'] }, evidence: { type: 'number', description: '证据强度，0 到 1' }, appraisal: { type: 'object', description: '可选认知评价，含 goalImpact/relevance/certainty/control/agency/unexpectedness' },
   }, required: ['partnerId','event'], additionalProperties: false },
-  async execute(_id, args) {
+  async execute(args) {
     try {
       const id=toolSessionId; if(!id) return {ok:false,summary:'无法确定当前会话'}; const st=getSessionState(id); const now=Date.now();
       const partner=String(args?.partnerId??'').slice(0,80); const event=String(args?.event??''); const evidence=clamp(Number(args?.evidence??.7),0,1);
@@ -2953,6 +2953,7 @@ export const __test = {
   blendEmotions,
   recentExchange,
 };
+
 
 
 
