@@ -77,3 +77,16 @@ MIT。图标为原创矢量图。
 
 DSH 没有内置记忆时，PsycheFlow 使用本地、会话隔离的记忆存储。召回分数结合线索匹配、重要度、时间衰减和重复回忆次数。新信息会在成功回忆后增强保留度，旧信息逐步淡忘。评分是可复算的工程模型，不声称等同于人类记忆。
 
+
+
+## 记忆开关
+
+配置中的 memory.enabled 控制全部记忆功能。memory.scientificEnabled 控制线索匹配、时间衰减和重复回忆增强。关闭后不会召回或更新科学记忆评分，已有本地记忆文件仍会保留。
+
+## 内核结构
+
+- lib/openclaw-core.mjs：OpenClaw 同源的情绪、睡眠和输出压力纯内核
+- lib/openclaw-relation.mjs：OpenClaw 同源的信任、亲密度、压力与修复关系模型
+- index.js：DeepSeek Harness 宿主适配、注入、工具和本地存储
+- lib/memory.mjs 与 lib/scientific-memory.mjs：记忆存储和科学召回
+
