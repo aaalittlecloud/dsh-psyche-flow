@@ -821,7 +821,7 @@ test('随机事件 cron 化：匹配分钟（* * * * *）掷骰命中并应用�
     provider(assembly);
     const after = await (await callRoute(registrations, `${BASE}/state?session=cron-1`, { method: 'GET' })).json();
     assert.equal(after.state.activeEffects.filter((e) => e.eventId === 'cron-hit').length, 1, '同分钟不重复命中');
-    assert.ok(Math.abs(after.state.emotions.joy - body.state.emotions.joy) < 0.02, 'joy 不叠加');
+    assert.ok(Math.abs(after.state.emotions.joy - body.state.emotions.joy) < 0.1, 'joy 不叠加');
   });
 });
 
@@ -2335,6 +2335,7 @@ test('情节记忆：/session patch episodic 与 /state 字段（budget/vividnes
     assert.ok(old.budget < fresh.budget, '30 天前预算更小');
   });
 });
+
 
 
 

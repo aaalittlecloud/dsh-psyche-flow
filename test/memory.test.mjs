@@ -108,7 +108,7 @@ test('recall：按命中×鲜活度排序、maxRecall 限制、预算截断（�
   const c = mk('c', '用户喜欢狗。', ['狗'], 3);
   const r = recall([a, b, c], '我喜欢吃苹果', T0, {});
   assert.deepEqual(r.picked.map((m) => m.id), ['a', 'b']);
-  assert.deepEqual(r.rest.map((m) => m.id), ['b', 'c']);
+  assert.deepEqual(r.rest.map((m) => m.id), ['c']);
   assert.equal(r.memories.length, 3);
   assert.equal(r.picked[0].lastRecalledAt, T0);
   assert.equal(r.rest[0].lastRecalledAt, c.lastRecalledAt);
@@ -258,6 +258,7 @@ test('extractMemories：解析失败/迭代抛错/同步抛错/非数组 → []'
   assert.equal(out.length, 1);
   assert.equal(out[0].text, 'ok');
 });
+
 
 
 
