@@ -85,6 +85,7 @@ import {
 } from './lib/memory.mjs';
 import { renderInjection } from './lib/budget.mjs';
 import { coreConfigFor, initialState, sanitizeState, step as coreStep } from './lib/openclaw-core.mjs';
+import { sanitizeRelations, upsertRelation, evolveRelation, learnTrust } from './lib/openclaw-relation.mjs';
 
 export const name = 'psyche-flow';
 // 所有直接访问的 ctx 服务都必须声明：Cordis 的 ctx 是代理对象，
@@ -1592,6 +1593,23 @@ const appraisalTool = {
     } catch (error) { recordError(`psyche_appraise 执行失败：${errorMessage(error)}`); return { ok:false, summary:'认知评价记录失败' }; }
   },
 };
+const relationTool = {
+  name: 'psyche_relation',
+  description: '记录关系中的可观察事件，并更新信任、亲密度和关系压力。使用 support/presence/disclosure/affection/breach/apology/restitution/followThrough。',
+  parameters: { type: 'object', properties: {
+    partnerId: { type: 'string' }, label: { type: 'string' }, event: { type: 'string', enum: ['support','presence','disclosure','affection','breach','apology','restitution','followThrough','conflict','rejection'] }, evidence: { type: 'number', description: '证据强度，0 到 1' },
+  }, required: ['partnerId','event'], additionalProperties: false },
+  async execute(_id, args) {
+    try {
+      const id=toolSessionId; if(!id) return {ok:false,summary:'无法确定当前会话'}; const st=getSessionState(id); const now=Date.now();
+      let relations=sanitizeRelations(st.relations,now); const partner=String(args?.partnerId??'').slice(0,80); const event=String(args?.event??''); const evidence=clamp(Number(args?.evidence??.7),0,1);
+      const prev=relations[partner]; const base=prev?evolveRelation(prev,now):undefined; relations=upsertRelation(relations,{partnerId:partner,label:args?.label}); const r=relations[partner];
+      const next={...r,interactions:r.interactions+1,lastContactAt:now,evolvedAt:now,trust:learnTrust(base?.trust??r.trust,event,evidence),closeness:clamp(r.closeness+(['disclosure','affection','support'].includes(event)?.08:0)-(['conflict','rejection','breach'].includes(event)?.06:0),0,1),strain:clamp(r.strain+(['conflict','rejection','breach'].includes(event)?.15:0)-(['support','apology','restitution'].includes(event)?.1:0),0,1)};
+      st.relations=relations; st.relations[partner]=next; sessionCache.set(id,st); saveSessionState(id,st); return {ok:true,summary:`已记录关系事件 ${event}，信任 ${next.trust.toFixed(2)}，亲密度 ${next.closeness.toFixed(2)}，压力 ${next.strain.toFixed(2)}`};
+    } catch(error){recordError(`psyche_relation 执行失败：${errorMessage(error)}`);return {ok:false,summary:'关系事件记录失败'};}
+  },
+};
+
 /** 工具可用条件：同步、try/catch、白名单外/子代理/注入关闭均 false，绝不 throw（CONTRACT §6）。 */
 function toolWhen({ agent }) {
   try {
@@ -2807,6 +2825,8 @@ function mount(ctx) {
   try {
     ctx.effect(() => ctx.tools.register(appraisalTool, { when: toolWhen }), `${name}: tool: psyche_appraise`);
   } catch (error) { recordMountFailure('tool: psyche_appraise', error); }
+  try { ctx.effect(() => ctx.tools.register(relationTool, { when: toolWhen }), `${name}: tool: psyche_relation`);
+  } catch (error) { recordMountFailure('tool: psyche_relation', error); }
   try {
     ctx.effect(() => ctx.tools.register(scheduleSetTool, { when: toolWhen }), `${name}: tool: psyche_schedule_set`);
   } catch (error) {
