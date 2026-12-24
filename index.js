@@ -1558,6 +1558,31 @@ const chatSearchTool = {
   },
 };
 
+const appraisalTool = {
+  name: 'psyche_appraise',
+  description: '记录一次当前事件的认知评价。用于让情绪由目标影响、相关性、确定性和可控性自然变化。明确的夸赞、批评、失约或修复都应记录一次。',
+  parameters: { type: 'object', properties: {
+    goalImpact: { type: 'number', description: '事件对当前目标的影响，-1 到 1' },
+    relevance: { type: 'number', description: '与当前目标的相关性，0 到 1' },
+    certainty: { type: 'number', description: '对事件判断的确定性，0 到 1' },
+    control: { type: 'number', description: '可控程度，0 到 1' },
+    agency: { type: 'string', enum: ['self', 'other', 'circumstance'] },
+    note: { type: 'string', description: '不含隐私的简短事件摘要' },
+  }, required: ['goalImpact', 'relevance', 'certainty', 'control'], additionalProperties: false },
+  async execute(_id, args) {
+    try {
+      const id = toolSessionId; if (!id) return { ok:false, summary:'无法确定当前会话' };
+      const st = getSessionState(id); const n = k => clamp(Number(args?.[k]), 0, 1);
+      const impact = clamp(Number(args?.goalImpact), -1, 1) * n('relevance') * n('certainty') * (0.35 + 0.65*n('control'));
+      const deltas = impact >= 0 ? { joy: impact * 0.22, surprise: impact * 0.06 } : { sadness: -impact * 0.16, anger: -impact * 0.10 };
+      st.emotions = normalizeEmotions(applyEmotionDeltas(st.emotions, deltas));
+      st.appraisalHistory = Array.isArray(st.appraisalHistory) ? st.appraisalHistory : [];
+      st.appraisalHistory.push({ at: Date.now(), impact, agency: String(args?.agency ?? 'circumstance'), note: String(args?.note ?? '').slice(0, 120) });
+      st.appraisalHistory = st.appraisalHistory.slice(-40); sessionCache.set(id, st); saveSessionState(id, st);
+      return { ok:true, summary:`已记录认知评价，目标影响 ${impact.toFixed(3)}，情绪将在后续逐步回归。` };
+    } catch (error) { recordError(`psyche_appraise 执行失败：${errorMessage(error)}`); return { ok:false, summary:'认知评价记录失败' }; }
+  },
+};
 /** 工具可用条件：同步、try/catch、白名单外/子代理/注入关闭均 false，绝不 throw（CONTRACT §6）。 */
 function toolWhen({ agent }) {
   try {
@@ -2883,3 +2908,4 @@ export const __test = {
   blendEmotions,
   recentExchange,
 };
+
