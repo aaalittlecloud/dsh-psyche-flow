@@ -482,7 +482,7 @@ function provider(assembly) {
     // 1. 时间驱动推进：情绪分布衰减 + 困倦感恢复/消耗（日程分类率）+ 活动情绪漂移。
     //    会话级设置（SESSION-SCOPED §2）：情绪保持时长与困倦参数读会话状态。
     const prevUpdatedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : now;
-    const coreCfg = coreConfigFor({ profile: typeof config.persona === 'string' && config.persona ? config.persona : 'moderate' });
+    const coreCfg = coreConfigFor(typeof config.persona === 'string' && config.persona ? config.persona : 'moderate');
     const corePrev = state.coreState ? sanitizeState(state.coreState, coreCfg, now) : initialState(coreCfg, state.updatedAt);
     const coreOut = coreStep(corePrev, now, coreCfg, [{ kind: 'localHour', hour: new Date(now).getHours() }]);
     state.coreState = coreOut.state;
@@ -1585,7 +1585,7 @@ const appraisalTool = {
       const id = toolSessionId; if (!id) return { ok:false, summary:'无法确定当前会话' };
       const st = getSessionState(id); const n = k => clamp(Number(args?.[k]), 0, 1);
       const impact = clamp(Number(args?.goalImpact), -1, 1) * n('relevance') * n('certainty') * (0.35 + 0.65*n('control'));
-      const coreCfg = coreConfigFor({ profile: typeof config.persona === 'string' && config.persona ? config.persona : 'moderate' });
+      const coreCfg = coreConfigFor(typeof config.persona === 'string' && config.persona ? config.persona : 'moderate');
       const t = Date.now();
       const corePrev = st.coreState ? sanitizeState(st.coreState, coreCfg, t) : initialState(coreCfg, t);
       const emotion = impact >= 0 ? 'joy' : 'sadness';
@@ -2953,6 +2953,7 @@ export const __test = {
   blendEmotions,
   recentExchange,
 };
+
 
 
 
