@@ -103,8 +103,9 @@ figcaption{backdrop-filter:none;background:linear-gradient(140deg,#ffffffdf,#fff
 .chat-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 24px;min-height:72px;border-bottom:1px solid var(--edge)}
 .chat-head h3{font-size:21px}
 .chat-head span{color:var(--sub);font-size:15px}
-.chat-head select{min-width:0;max-width:70%;color:var(--accent);background:var(--incoming);border:1px solid var(--edge);border-radius:13px;font:inherit;font-size:15px;font-weight:560;padding:9px;cursor:pointer}
-.chat-head option{background:var(--ground);color:var(--ink)}
+.chat-head #scene{min-width:0;color:var(--accent);background:var(--incoming);border:1px solid var(--edge);border-radius:13px;font:inherit;font-size:15px;font-weight:560;padding:9px 14px;cursor:pointer}
+.chat-head #scene:hover{background:var(--accent);color:var(--ground)}
+.chat-head #scene:active{transform:scale(.96)}
 .log{height:clamp(280px,48svh,420px);padding:18px 22px 26px;overflow-y:auto;contain:layout paint;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--sub) var(--edge)}
 .log:not([hidden]){display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .log>*{flex:none}

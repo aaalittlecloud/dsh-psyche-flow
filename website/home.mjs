@@ -28,15 +28,16 @@ copy.onclick=async()=>{
   timer=setTimeout(()=>{feedback.textContent=''},2500);
 };
 
+const logs = [...document.querySelectorAll('.after .log')];
 const scene = $('#scene');
-function selectScene() {
-  for (const log of document.querySelectorAll('.after .log')) {
-    log.hidden = log.id !== scene.value;
+let sceneIndex = 0;
+scene.addEventListener('click', () => {
+  sceneIndex = (sceneIndex + 1) % logs.length;
+  for (const log of logs) {
+    log.hidden = log !== logs[sceneIndex];
     if (!log.hidden) log.scrollTop = 0;
   }
-}
-scene.addEventListener('change', selectScene);
-selectScene();
+});
 
 initOrb();
 
