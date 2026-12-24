@@ -28,6 +28,9 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 - DSH 已迁入 `traceEnabled`、确定性 trace replay、host signals、sender provenance、voice/sticker/media output rates、per-session core overrides、age modulation、initial sleepiness 和 assistant run 去重。
 - DSH 的白名单仍由插件面板管理。`trustHostSender` 只在宿主标记 `external_user` 且提供 sender id 时生效，不能替代宿主本身的身份校验。
 - `/psyche` 指令支持 `status`、`mood`、`verbose`、`schedule`、`diagnostics`、`trace`、`replay`、`reset core`、`mood reset`、`off`、`on` 和 `auto`。
+- DSH 现在有合并写入的异步状态存储层，带按会话锁、有界缓存和 flush。同步提示词 provider 先更新热缓存，再在后台排队写盘。
+- 宿主提供 `llm/request` 时，DSH 会在常见的 system/developer 请求结构中附加冻结的本轮快照。普通 DSH 路径仍然使用 `systemPrompt.context`。
+- 对外 trace 读取会用每会话 HMAC 别名脱敏关系和 cue ID，同时保持可 replay。按会话 diagnostics 会提供 request、signal、stress 和 injection 计数，不新增消息正文。
 
 ## 提示词注入
 
@@ -48,3 +51,7 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 ## 数据
 
 数据保存在 `$DSH_HOME/dsh-psyche-flow/`。升级版本前请先导出。
+
+## Skills
+
+`skills/psyche-flow/SKILL.md` 会随包提供，作为私有使用参考。DSH 0.2 目前没有 OpenClaw 的自动 skill-discovery registry，因此安装插件不会静默注册原生 skill。DSH 宿主或工作区工具可以显式加载这个文件。

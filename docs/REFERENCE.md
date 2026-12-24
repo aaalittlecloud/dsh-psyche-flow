@@ -24,6 +24,9 @@ These are host integration differences and do not change the scientific core.
 - DSH now includes trace replay, host signals, sender provenance, voice/sticker/media output rates, per-session core overrides, age modulation, initial sleepiness and assistant run deduplication.
 - DSH manages its whitelist in the plugin panel. `trustHostSender` only applies when the host marks input as `external_user` and supplies a sender id. It does not replace host identity validation.
 - The `/psyche` command supports `status`, `mood`, `verbose`, `schedule`, `diagnostics`, `trace`, `replay`, `reset core`, `mood reset`, `off`, `on` and `auto`.
+- DSH now has a coalescing asynchronous state writer with per-session locks, bounded cache and flush support. The synchronous prompt provider updates the cache and schedules the write in the background.
+- When a host exposes `llm/request`, DSH attaches the frozen run snapshot to common system/developer request shapes. The regular DSH path remains `systemPrompt.context`.
+- Public trace reads redact relation and cue identifiers with per-session HMAC aliases and remain replayable. Per-session diagnostics expose request, signal, stress and injection counters without adding message text.
 
 ## Prompt injection
 
@@ -44,3 +47,7 @@ Directions are informed by appraisal, emotion regulation, attachment and social 
 ## Data
 
 Data stays under `$DSH_HOME/dsh-psyche-flow/`. Export before changing versions.
+
+## Skills
+
+`skills/psyche-flow/SKILL.md` is bundled as a private usage reference. DSH 0.2 does not expose OpenClaw's automatic skill-discovery registry, so installing this plugin does not silently register a native skill. A DSH host or workspace tool may load the file explicitly.

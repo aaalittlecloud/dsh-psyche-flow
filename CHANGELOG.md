@@ -1,5 +1,11 @@
 # 更新日志（Changelog）
 
+## 1.3.0 — 2026-12-24
+
+- 迁移宿主层能力：异步 keyed state store、run snapshot 请求注入、HMAC trace 脱敏、可 replay 的本地 trace export 和按会话 diagnostics。
+- 随包提供 `skills/psyche-flow/SKILL.md`。DSH 0.2 没有 OpenClaw skill-discovery registry，因此该文件是显式可加载的私有参考，不会自动激活。
+- 升级开发依赖 esbuild，消除 npm audit 报告的低危开发依赖漏洞。
+
 ## 1.2.0 — 2026-12-24
 
 - DSH 直接采用 OpenClaw Core + Bridge 单次 transition。会话状态统一为 `core`、`bridge` 和 `lastOutput`。

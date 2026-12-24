@@ -2,7 +2,7 @@
  * dsh-psyche-flow — 宿主入口。
  *
  * 给白名单聊天会话注入一段有 token 上限的动态状态块（人格 / 当前活动 /
- * 情绪分布 / 困倦感 / 淡忘记忆 / 分类日程 / cron 随机事件），并注册七个
+ * 情绪分布 / 困倦感 / 淡忘记忆 / 分类日程 / cron 随机事件），并注册六个
    * 模型可调用的 OpenClaw 聚合工具：psyche_schedule / psyche_event /
    * psyche_config / psyche_report / psyche_state_reset，以及宿主聊天检索。
  *
@@ -17,6 +17,7 @@
  *   - 所有中文用户可见文案写成中文
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 
 import {
@@ -70,8 +71,11 @@ import { renderInjection } from './lib/budget.mjs';
 import { expressionFor } from './lib/openclaw-relation.mjs';
 import { advanceScientific, getScientificTrace, clearScientificTrace, verifyScientificTrace } from './lib/scientific.mjs';
 import { extractOutputs } from './lib/output-adapters.mjs';
-import { hostSignalInputs, partitionSignals } from './lib/host-signals.mjs';
+import { hostSignalInputs, partitionSignals, signalDose } from './lib/host-signals.mjs';
 import { isPersonaInput } from './lib/persona.mjs';
+import { AgentStateStore, createJsonFileBackend } from './lib/state-store.mjs';
+import { createAgentDiagnostics } from './lib/diagnostics.mjs';
+import { FLOW_OPEN_TAG, RunSnapshots, attachRequestPayload, requestContextOf, snapshotText } from './lib/request-injection.mjs';
 
 export const name = 'psyche-flow';
 // 所有直接访问的 ctx 服务都必须声明：Cordis 的 ctx 是代理对象，
@@ -100,6 +104,9 @@ const EXTRACT_TIMEOUT_MS = 60_000;
 const sessionCache = new Map();
 let config = null;
 let schedule = null;
+let stateStore = null;
+const runSnapshots = new RunSnapshots();
+const agentDiagnostics = createAgentDiagnostics();
 /**
  * 最近一次工具 `when` 条件见到的会话 id（供 toolLog 归属）。
  * 已知限制：多会话并发工具调用时可能串号，仅影响面板"工具写入记录"的会话列展示，
@@ -142,9 +149,10 @@ function publicDiagnostics() {
       lastInjection: { ...diagnostics.lastInjection },
       toolLog: diagnostics.toolLog.slice(),
       errors: diagnostics.errors.slice(),
+      perAgent: agentDiagnostics.all(),
     };
   } catch {
-    return { lastInjection: {}, toolLog: [], errors: [] };
+    return { lastInjection: {}, toolLog: [], errors: [], perAgent: {} };
   }
 }
 
@@ -318,6 +326,34 @@ function getSessionState(sessionId) {
   return state;
 }
 
+/** Queue a coalesced async write. The synchronous provider never blocks on disk. */
+function persistSessionState(sessionId, state) {
+  if (stateStore) {
+    void stateStore.set(sessionId, state).catch((error) => recordError(`异步状态保存失败：${errorMessage(error)}`));
+    return true;
+  }
+  return saveSessionState(sessionId, state);
+}
+
+async function flushSessionState(sessionId) {
+  if (stateStore) await stateStore.flush(sessionId);
+  return true;
+}
+
+function runContextFor(value, sessionId) {
+  const context = value && typeof value === 'object' ? value : {};
+  return {
+    sessionId,
+    sessionKey: context.sessionKey || context.agent?.session?.id || sessionId,
+    runId: context.runId || context.requestId || context.agent?.runId || context.agent?.session?.runId || '',
+  };
+}
+
+function framedInjection(text) {
+  const budget = Number.isFinite(Number(config?.budgetChars)) ? Number(config.budgetChars) : 2400;
+  return snapshotText(text, Math.max(200, budget));
+}
+
 function advancedStateView(sessionId) {
   try {
     let state = getSessionState(sessionId);
@@ -328,7 +364,7 @@ function advancedStateView(sessionId) {
     const rollView = { ...config, randomEventsEnabled: state.randomEventsEnabled === true, randomEvents: Array.isArray(state.randomEvents) ? state.randomEvents : [] };
     const rolled = rollDailyEvents(state, rollView, now, config.timezone);
     state = expireEvents(rolled, now);
-    if (before !== stateSignature(state)) { sessionCache.set(sessionId, state); saveSessionState(sessionId, state); }
+    if (before !== stateSignature(state)) { sessionCache.set(sessionId, state); persistSessionState(sessionId, state); }
     return state;
   } catch (error) { recordError(`状态推进失败：${errorMessage(error)}`); return null; }
 }
@@ -348,7 +384,10 @@ function provider(assembly) {
     // 子代理排除（P4b）：优先级最高，先于白名单。
     if (isSubagentSession(session)) return '';
     const sessionId = session.id;
-    if (!isWhitelisted(sessionId, session)) return '';
+    if (!isWhitelisted(sessionId, session)) {
+      agentDiagnostics.noteRequest(sessionId, 'unmatched');
+      return '';
+    }
 
     const now = Date.now();
     let state = getSessionState(sessionId);
@@ -440,10 +479,15 @@ function provider(assembly) {
       state.episodes,
       recalledEpisodes,
     );
+    const framed = framedInjection(injection);
+    const requestContext = runContextFor(assembly, sessionId);
+    runSnapshots.set(requestContext, { rules: FLOW_OPEN_TAG, snapshot: framed });
+    agentDiagnostics.noteRequest(sessionId, 'attached');
+    agentDiagnostics.noteInjection(sessionId, [...framed].length, config.injectionMode, config.budgetChars, now);
     diagnostics.lastInjection[sessionId] = {
       at: Date.now(), // 诊断时间戳使用真实时间（与 recordError/recordTool 一致）。
-      chars: [...injection].length,
-      text: injection, // 完整注入文本（注入本身 ≤ budgetChars，无需截断）。
+      chars: [...framed].length,
+      text: framed, // 完整注入文本（注入本身 ≤ budgetChars，无需截断）。
       recalled: recalled.map((memory) => ({
         id: memory && typeof memory.id === 'string' ? memory.id : '',
         text: [...String((memory && memory.text) ?? '')].slice(0, 80).join(''),
@@ -453,9 +497,9 @@ function provider(assembly) {
 
     // 8. 防重复写盘（任务要求 10）：仅超过 60s 或发生结构性变化时落盘。
     if (structural || now - persistedAt > PERSIST_MIN_INTERVAL_MS) {
-      saveSessionState(sessionId, state);
+      persistSessionState(sessionId, state);
     }
-    return injection;
+    return framed;
   } catch (error) {
     log(`provider failed: ${errorMessage(error)}`);
     return '';
@@ -591,7 +635,7 @@ const scheduleSetTool = {
         const result = applySchedule(oldItems, action, cleaned);
         state.scheduleItems = result.items;
         state.updatedAt = Date.now();
-        if (!saveSessionState(sessionId, state)) {
+        if (!persistSessionState(sessionId, state)) {
           return { ok: false, summary: '日程保存失败，请稍后再试' };
         }
         sessionCache.set(sessionId, state);
@@ -730,7 +774,7 @@ function compressDayDraft(ctx, sessionId, draft, dayISO) {
           if (fresh.episodes.length > 365) fresh.episodes = fresh.episodes.slice(0, 365);
           fresh.dayDraft = '';
           sessionCache.set(sessionId, fresh);
-          saveSessionState(sessionId, fresh);
+          persistSessionState(sessionId, fresh);
         } catch (error) {
           recordError(`情节记忆压缩解析失败（草稿已丢弃）：${errorMessage(error)}`);
         }
@@ -803,7 +847,7 @@ function maybeForgetCompress(ctx, sessionId, state, todayISO) {
             fresh.episodes[index].updatedAt = nowMs;
           }
           sessionCache.set(sessionId, fresh);
-          saveSessionState(sessionId, fresh);
+          persistSessionState(sessionId, fresh);
         } catch (error) {
           recordError(`遗忘批压缩解析失败（保持原文）：${errorMessage(error)}`);
         }
@@ -1066,7 +1110,7 @@ const eventSetTool = {
 
       state.randomEvents = items;
       state.updatedAt = Date.now();
-      if (!saveSessionState(sessionId, state)) {
+      if (!persistSessionState(sessionId, state)) {
         return { ok: false, summary: '事件保存失败，请稍后再试' };
       }
       sessionCache.set(sessionId, state);
@@ -1243,7 +1287,7 @@ const configSetTool = {
         const appliedError = applySessionScopedConfigPatch(state, sessionPatch);
         if (appliedError !== '') return { ok: false, summary: appliedError };
         sessionCache.set(sessionId, state);
-        if (!saveSessionState(sessionId, state)) {
+        if (!persistSessionState(sessionId, state)) {
           return { ok: false, summary: '会话设置保存失败，请稍后再试' };
         }
         parts.push(`已写入本会话设置：${sessionKeys.join('、')}`);
@@ -1474,62 +1518,6 @@ const chatSearchTool = {
   },
 };
 
-const appraisalTool = {
-  name: 'psyche_appraise',
-  description: '记录一次当前事件的认知评价。用于让情绪由目标影响、相关性、确定性和可控性自然变化。明确的夸赞、批评、失约或修复都应记录一次。',
-  parameters: { type: 'object', properties: {
-    goalImpact: { type: 'number', description: '事件对当前目标的影响，-1 到 1' },
-    relevance: { type: 'number', description: '与当前目标的相关性，0 到 1' },
-    certainty: { type: 'number', description: '对事件判断的确定性，0 到 1' },
-    control: { type: 'number', description: '可控程度，0 到 1' },
-    agency: { type: 'string', enum: ['self', 'other', 'circumstance'] },
-    note: { type: 'string', description: '不含隐私的简短事件摘要' },
-  }, required: ['goalImpact', 'relevance', 'certainty', 'control'], additionalProperties: false },
-  async execute(args) {
-    try {
-      const id = toolSessionId; if (!id) return { ok:false, summary:'无法确定当前会话' };
-      const st = getSessionState(id); const n = k => clamp(Number(args?.[k]), 0, 1);
-      const impact = clamp(Number(args?.goalImpact), -1, 1) * n('relevance') * n('certainty') * (0.35 + 0.65*n('control'));
-      const t = Date.now();
-      advanceScientific(st, config, [{
-        kind: 'appraisal',
-        appraisal: {
-          goalImpact: clamp(Number(args?.goalImpact), -1, 1),
-          relevance: n('relevance'),
-          certainty: n('certainty'),
-          control: n('control'),
-          agency: String(args?.agency ?? 'circumstance'),
-          ...(impact >= 0 ? { unexpectedness: 0 } : {}),
-        },
-      }], t);
-      sessionCache.set(id, st); saveSessionState(id, st);
-      return { ok:true, summary:`已记录认知评价，目标影响 ${impact.toFixed(3)}，情绪将在后续逐步回归。` };
-    } catch (error) { recordError(`psyche_appraise 执行失败：${errorMessage(error)}`); return { ok:false, summary:'认知评价记录失败' }; }
-  },
-};
-const relationTool = {
-  name: 'psyche_relation',
-  description: '记录关系中的可观察事件，并按 OpenClaw 关系模型更新信任、亲密度、压力和修复状态。支持 support/presence/disclosure/affection/breach/apology/restitution/followThrough/conflict/rejection。',
-  parameters: { type: 'object', properties: {
-    partnerId: { type: 'string' }, label: { type: 'string' }, event: { type: 'string', enum: ['support','presence','disclosure','affection','breach','apology','restitution','followThrough','conflict','rejection'] }, evidence: { type: 'number', description: '证据强度，0 到 1' }, appraisal: { type: 'object', description: '可选认知评价，含 goalImpact/relevance/certainty/control/agency/unexpectedness' },
-  }, required: ['partnerId','event'], additionalProperties: false },
-  async execute(args) {
-    try {
-      const id=toolSessionId; if(!id) return {ok:false,summary:'无法确定当前会话'}; const st=getSessionState(id); const now=Date.now();
-      const partner=String(args?.partnerId??'').slice(0,80); const event=String(args?.event??''); const evidence=clamp(Number(args?.evidence??.7),0,1);
-      const raw=args?.appraisal && typeof args.appraisal==='object' ? args.appraisal : null;
-      const t=now;
-      const inputs = [];
-      if (args?.label) inputs.push({ kind: 'relationDefine', partnerId: partner, label: String(args.label).slice(0, 120) });
-      inputs.push({ kind: 'relationEvent', partnerId: partner, type: event, intensity: evidence, ...(raw ? { appraisal: raw } : {}) });
-      const transition = advanceScientific(st, config, inputs, t);
-      sessionCache.set(id,st); saveSessionState(id,st);
-      const expression = transition.output && transition.output.relation ? transition.output.relation : null;
-      const r=st.bridge?.relations?.[partner]; return {ok:true,summary:`已记录 ${event}，信任 ${r?.trust.toFixed(2)}，亲密度 ${r?.closeness.toFixed(2)}，压力 ${r?.strain.toFixed(2)}${expression?`，表达层 ${expression.style}/${expression.disclosure}`:''}`};
-    } catch(error){recordError(`psyche_relation 执行失败：${errorMessage(error)}`);return {ok:false,summary:'关系事件记录失败'};}
-  },
-};
-
 const reportTool = {
   name: 'psyche_report',
   description: '统一记录 appraisal、affect、stress、regulation 和 relation 报告。所有报告都经过一次 canonical Bridge transition。',
@@ -1562,6 +1550,7 @@ const reportTool = {
         if (config.loadEnabled !== true) return { ok: false, summary: 'loadEnabled 尚未开启。' };
         const level = Number(args?.level);
         if (!Number.isFinite(level) || level <= 0 || level > 1) return { ok: false, summary: 'level 必须在 0..1。' };
+        agentDiagnostics.noteStressDose(id, level, 'self', now);
         inputs = [{ kind: 'stressDose', level, at: now }];
       } else if (kind === 'regulation') {
         const strategy = String(args?.strategy || '');
@@ -1588,7 +1577,7 @@ const reportTool = {
               : [{ kind: 'relationEvent', partnerId, type: String(args?.event || 'presence'), intensity: clamp(Number(args?.intensity ?? .7), 0, 1), ...socialAppraisal }];
       } else return { ok: false, summary: 'kind 无效。' };
       advanceScientific(st, config, inputs, now);
-      sessionCache.set(id, st); saveSessionState(id, st);
+      sessionCache.set(id, st); persistSessionState(id, st);
       return { ok: true, summary: `已记录 ${kind} 报告。` };
     } catch (error) { return { ok: false, summary: `报告失败：${errorMessage(error)}` }; }
   },
@@ -1603,7 +1592,7 @@ const resetTool = {
     try {
       const id = toolSessionId; if (!id) return { ok: false, summary: '无法确定当前会话' };
       const scope = String(args?.scope || 'all');
-      if (scope === 'all') { const fresh = defaultSessionState(id, config); sessionCache.set(id, fresh); saveSessionState(id, fresh); return { ok: true, summary: '已重置全部 canonical 状态。' }; }
+      if (scope === 'all') { const fresh = defaultSessionState(id, config); sessionCache.set(id, fresh); persistSessionState(id, fresh); return { ok: true, summary: '已重置全部 canonical 状态。' }; }
       const st = getSessionState(id); const now = Date.now();
       if (scope === 'schedule') st.scheduleItems = [];
       else if (scope === 'events') { st.activeEffects = []; st.eventLastHit = {}; st.eventLastMinute = {}; }
@@ -1618,7 +1607,7 @@ const resetTool = {
           const fresh = defaultSessionState(id, config).core;
           st.core = { ...st.core, logits: fresh.logits, slow: fresh.slow, drift: fresh.drift, affectAt: now, driftAt: now };
         }
-      st.updatedAt = now; sessionCache.set(id, st); saveSessionState(id, st);
+      st.updatedAt = now; sessionCache.set(id, st); persistSessionState(id, st);
       return { ok: true, summary: `已重置 ${scope}。` };
     } catch (error) { return { ok: false, summary: `重置失败：${errorMessage(error)}` }; }
   },
@@ -1678,7 +1667,7 @@ function onSessionEvent(session, event) {
         }
         const draft = typeof state.dayDraft === 'string' ? state.dayDraft : '';
         state.dayDraft = [...(draft + text)].slice(0, 3000).join('');
-        saveSessionState(sessionId, state);
+        persistSessionState(sessionId, state);
       }
     } catch (error) {
       recordError(`情节草稿累积失败：${errorMessage(error)}`);
@@ -1703,14 +1692,18 @@ function onSessionEvent(session, event) {
           : source.deliveryFailure === true ? 'deliveryFailure' : source.deliverySuccess === true ? 'deliverySuccess' : null;
       if (factKind) {
         const fact = { kind: factKind, id: typeof (source.toolCallId || source.messageId) === 'string' ? (source.toolCallId || source.messageId) : `${sessionId}:${now}`, at: now };
+        agentDiagnostics.noteBuffered(sessionId, fact.kind);
         const partition = partitionSignals(state.seenSignals || {}, [fact], now);
         state.seenSignals = partition.nextSeen;
+        agentDiagnostics.noteConsumed(sessionId, partition.fresh.length, partition.deduped.length);
+        for (const item of partition.fresh) agentDiagnostics.noteSignalOutcome(sessionId, item.kind, signalDose(item), 'consumed', now);
+        for (const item of partition.deduped) agentDiagnostics.noteSignalOutcome(sessionId, item.kind, signalDose(item), 'deduped', now);
         inputs.push(...hostSignalInputs(partition.fresh, now));
       }
     }
     if (inputs.length > 0) advanceScientific(state, config, inputs, now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
     sessionCache.set(sessionId, state);
-    saveSessionState(sessionId, state);
+    persistSessionState(sessionId, state);
   } catch (error) {
     recordError(`session/event 处理失败：${errorMessage(error)}`);
   }
@@ -2161,7 +2154,7 @@ async function handleSession(_ctx, request) {
     touched = true;
   }
   if (touched) {
-    if (!saveSessionState(sessionId, state)) {
+    if (!persistSessionState(sessionId, state)) {
       return json({ ok: false, code: 'save-failed', error: '状态保存失败' }, 500);
     }
     sessionCache.set(sessionId, state);
@@ -2216,7 +2209,7 @@ async function handleMemory(_ctx, request) {
 
   state.memories = trimMemories(state.memories, now, config.memory ? config.memory.halfLifeDays : 30);
   state.updatedAt = now;
-  if (!saveSessionState(sessionId, state)) {
+  if (!persistSessionState(sessionId, state)) {
     return json({ ok: false, code: 'save-failed', error: '状态保存失败' }, 500);
   }
   sessionCache.set(sessionId, state);
@@ -2226,18 +2219,40 @@ async function handleMemory(_ctx, request) {
 async function handleTrace(_ctx, request) {
   const sessionId = (() => { try { return new URL(request.url ?? '', 'http://localhost').searchParams.get('session') || ''; } catch { return ''; } })();
   if (!sessionId || !isWhitelisted(sessionId)) return json({ ok: false, code: 'not-whitelisted', error: '会话不在白名单内' }, 403);
-  if (request.method === 'GET' || request.method === 'HEAD') return json({ ok: true, enabled: config.traceEnabled === true, archive: { format: 'psyche-flow/dsh-trace-1', frames: getScientificTrace(sessionId) } });
+  if (request.method === 'GET' || request.method === 'HEAD') return json({ ok: true, enabled: config.traceEnabled === true, archive: { format: 'psyche-flow/dsh-trace-1', redacted: true, frames: getScientificTrace(sessionId, { redact: true }) } });
   const body = await readJsonBody(request);
   if (body?.action === 'clear') { clearScientificTrace(sessionId); return json({ ok: true }); }
   if (body?.action === 'verify' && body.archive) { try { verifyScientificTrace(body.archive); return json({ ok: true, verified: true }); } catch (error) { return json({ ok: false, verified: false, error: errorMessage(error) }, 400); } }
-  return badRequest('trace-invalid', 'action 必须是 clear 或 verify');
+  if (body?.action === 'export') {
+    try {
+      const archive = body.archive && typeof body.archive === 'object'
+        ? body.archive
+        : { format: 'psyche-flow/dsh-trace-1', redacted: true, frames: getScientificTrace(sessionId, { redact: true }) };
+      verifyScientificTrace(archive);
+      const directory = join(dataDir(), 'traces');
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const filename = `trace-${randomUUID()}.json`;
+      writeFileSync(join(directory, filename), `${JSON.stringify(archive)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      return json({ ok: true, file: `psyche-flow/traces/${filename}`, frames: archive.frames.length });
+    } catch (error) {
+      return json({ ok: false, code: 'trace-export-failed', error: errorMessage(error) }, 500);
+    }
+  }
+  return badRequest('trace-invalid', 'action 必须是 clear、verify 或 export');
 }
 
 async function handleDiagnostics(_ctx, request) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return badRequest('bad-method', '该路由仅支持 GET 请求');
   }
-  return json({ ok: true, diagnostics: publicDiagnostics() });
+  let sessionId = '';
+  try { sessionId = new URL(request.url ?? '', 'http://localhost').searchParams.get('session') || ''; } catch { /* empty query */ }
+  const value = publicDiagnostics();
+  if (sessionId) {
+    value.agent = agentDiagnostics.forAgent(sessionId);
+    value.perAgent = { [sessionId]: value.agent };
+  }
+  return json({ ok: true, diagnostics: value });
 }
 
 /* ------------------------------------------------ 数据导出/导入（P5） */
@@ -2370,7 +2385,7 @@ async function handleImport(_ctx, request) {
     return json({ ok: false, code: 'save-failed', error: '日程写入失败' }, 500);
   }
   for (const [id, state] of Object.entries(cleanSessions)) {
-    if (!saveSessionState(id, state)) {
+    if (!persistSessionState(id, state)) {
       restoreFromBackup(backupDir);
       return json({ ok: false, code: 'import-failed', error: '导入失败，已尝试恢复' }, 500);
     }
@@ -2488,7 +2503,7 @@ function makeTurnStopping(ctx) {
                   state.memoryQuotaUsed = used;
                   state.memories = trimMemories(state.memories, now, mem.halfLifeDays);
                   sessionCache.set(sessionId, state);
-                  saveSessionState(sessionId, state);
+                  persistSessionState(sessionId, state);
                 }
               })
               .catch((error) => {
@@ -2513,6 +2528,12 @@ function recordMountFailure(step, error) {
 function mount(ctx) {
   config = loadConfig();
   schedule = loadSchedule();
+  stateStore = new AgentStateStore({
+    backend: createJsonFileBackend({ fileOf: sessionFile }),
+    sanitize: sanitizeSessionState,
+    defaults: (sessionId) => defaultSessionState(sessionId, config),
+    log: { warn: (message) => recordError(message), error: (message) => recordError(message) },
+  });
   toolSessionId = '';
   toolCtx = ctx;
   // 会话级设置（SESSION-SCOPED）：补种依赖 config 模板，挂载时清缓存，
@@ -2528,6 +2549,34 @@ function mount(ctx) {
     );
   } catch (error) {
     recordMountFailure('context', error);
+  }
+
+  // Newer DSH hosts expose llm/request middleware. Attach the frozen snapshot
+  // captured by the provider across common request payload shapes. Older hosts
+  // simply skip this hook and continue using systemPrompt.context.
+  try {
+    ctx.effect(
+      () => ctx.on('llm/request', (options, next) => {
+        try {
+          const requestContext = requestContextOf(options);
+          const sessionId = typeof requestContext.sessionId === 'string' ? requestContext.sessionId : '';
+          const snapshot = runSnapshots.get(requestContext);
+          if (!snapshot) {
+            if (sessionId) agentDiagnostics.noteRequest(sessionId, 'unmatched');
+            return typeof next === 'function' ? next() : undefined;
+          }
+          const result = attachRequestPayload(options, snapshot);
+          if (sessionId) agentDiagnostics.noteRequest(sessionId, result.status === 'present' ? 'present' : result.status === 'attached' ? 'attached' : 'unmatched');
+          return typeof next === 'function' ? next() : undefined;
+        } catch (error) {
+          recordError(`llm/request 注入失败：${errorMessage(error)}`);
+          return typeof next === 'function' ? next() : undefined;
+        }
+      }),
+      `${name}: request snapshot injection`,
+    );
+  } catch (error) {
+    recordMountFailure('llm/request', error);
   }
 
   try {
@@ -2591,7 +2640,7 @@ function mount(ctx) {
         c.effect(() => c.commands.register({
           name: 'psyche',
           description: '心灵流动：查看状态、调试、trace/replay，或控制本会话注入',
-          input: { hint: 'status|mood|verbose|schedule|diagnostics|trace|replay|reset core|off|on|auto|help' },
+          input: { hint: 'status|mood|verbose|schedule|diagnostics|trace [export]|replay|reset core|off|on|auto|help' },
           handler: (inv) => {
             try {
               const session = inv && inv.agent && inv.agent.session;
@@ -2602,9 +2651,23 @@ function mount(ctx) {
               const st = getSessionState(id);
               const parts = arg.split(/\s+/).filter(Boolean);
               const sub = parts[0] || 'status';
-              if (sub === 'help') return { kind: 'success', text: '用法：/psyche [status|mood|verbose|schedule|diagnostics|trace|replay|reset core|off|on|auto]' };
+              if (sub === 'help') return { kind: 'success', text: '用法：/psyche [status|mood|verbose|schedule|diagnostics|trace [export]|replay|reset core|off|on|auto]' };
               if (sub === 'trace' || sub === 'replay') {
-                const frames = getScientificTrace(id);
+                const frames = getScientificTrace(id, { redact: true });
+                if (sub === 'trace' && parts[1] === 'export') {
+                  if (frames.length === 0) return { kind: 'success', text: '暂无 trace frame。' };
+                  try {
+                    const archive = { format: 'psyche-flow/dsh-trace-1', redacted: true, frames };
+                    verifyScientificTrace(archive);
+                    const directory = join(dataDir(), 'traces');
+                    mkdirSync(directory, { recursive: true, mode: 0o700 });
+                    const filename = `trace-${randomUUID()}.json`;
+                    writeFileSync(join(directory, filename), `${JSON.stringify(archive)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+                    return { kind: 'success', text: `已导出 ${frames.length} 个 trace frame：psyche-flow/traces/${filename}` };
+                  } catch (error) {
+                    return { kind: 'error', text: `Trace export failed：${errorMessage(error)}` };
+                  }
+                }
                 if (sub === 'replay') {
                   try { verifyScientificTrace({ format: 'psyche-flow/dsh-trace-1', frames }); return { kind: 'success', text: `Replay matched ${frames.length}/${frames.length} frames。Live state unchanged。` }; }
                   catch (error) { return { kind: 'error', text: `Replay failed：${errorMessage(error)}` }; }
@@ -2615,7 +2678,7 @@ function mount(ctx) {
               if ((sub === 'reset' && parts[1] === 'core') || (sub === 'mood' && parts[1] === 'reset')) {
                 const fresh = defaultSessionState(id, config);
                 st.core = fresh.core; st.bridge = null; st.lastOutput = null; st.activeEffects = [];
-                st.updatedAt = Date.now(); sessionCache.set(id, st); saveSessionState(id, st);
+                st.updatedAt = Date.now(); sessionCache.set(id, st); persistSessionState(id, st);
                 clearScientificTrace(id);
                 return { kind: 'success', text: '已重置动态 canonical core。' };
               }
@@ -2641,13 +2704,13 @@ function mount(ctx) {
               if (arg === 'off') {
                 st.injectionEnabled = false;
                 sessionCache.set(id, st);
-                saveSessionState(id, st);
+                persistSessionState(id, st);
                 return { kind: 'success', text: '本会话注入已关闭。用 /psyche on 重新打开。' };
               }
               if (arg === 'on' || arg === 'auto') {
                 st.injectionEnabled = true;
                 sessionCache.set(id, st);
-                saveSessionState(id, st);
+                persistSessionState(id, st);
                 return { kind: 'success', text: '本会话注入已开启。' };
               }
               return { kind: 'error', text: '用法：/psyche off|on|auto（留空查看状态）' };
