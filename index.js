@@ -2796,7 +2796,7 @@ function mount(ctx) {
   }
 
   try {
-    ctx.effect(() => ctx.tools.register(appraisalTool, { when: toolWhen }), ${name}: tool: psyche_appraise);
+    ctx.effect(() => ctx.tools.register(appraisalTool, { when: toolWhen }), `${name}: tool: psyche_appraise`);
   } catch (error) { recordMountFailure('tool: psyche_appraise', error); }
   try {
     ctx.effect(() => ctx.tools.register(scheduleSetTool, { when: toolWhen }), `${name}: tool: psyche_schedule_set`);
@@ -2911,5 +2911,6 @@ export const __test = {
   blendEmotions,
   recentExchange,
 };
+
 
 
