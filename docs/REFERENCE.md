@@ -27,6 +27,7 @@ These are host integration differences and do not change the scientific core.
 - DSH now has a coalescing asynchronous state writer with per-session locks, bounded cache and flush support. The synchronous prompt provider updates the cache and schedules the write in the background.
 - When a host exposes `llm/request`, DSH attaches the frozen run snapshot to common system/developer request shapes. The regular DSH path remains `systemPrompt.context`.
 - Public trace reads redact relation and cue identifiers with per-session HMAC aliases and remain replayable. Per-session diagnostics expose request, signal, stress and injection counters without adding message text.
+- The private snapshot includes a short tool guide. `psyche_help` provides the longer usage and boundary text on demand, because DSH does not auto-load `SKILL.md` into model context.
 
 ## Prompt injection
 

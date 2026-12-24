@@ -15,6 +15,7 @@
 - OpenClaw 能力：统一 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset`，以及 trace/replay、host signals、输出计量、日程 `kind/intensity`、历史 rate intervals、per-session overrides 和 sender admission。
 - 核心人格支持 OpenClaw 随附的完整人格表和自定义 Big Five 向量。新安装默认使用 OpenClaw 的工作日睡眠、三餐日程和三个默认随机事件。
 - 宿主层已加入合并写入的异步状态持久化、常见 `llm/request` 快照附加、HMAC trace 脱敏和按会话 diagnostics。
+- 模型会在私有快照中看到简短的工具指南，也可以调用只读工具 `psyche_help` 获取完整用法和边界。
 
 会话状态的科学内核只保留 OpenClaw canonical 结构 `core`、`bridge` 和 `lastOutput`，宿主元数据另存于会话状态。旧情绪、能量和自动回写字段已经移除，升级前请导出并重新初始化会话状态。
 

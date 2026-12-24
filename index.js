@@ -2,7 +2,7 @@
  * dsh-psyche-flow — 宿主入口。
  *
  * 给白名单聊天会话注入一段有 token 上限的动态状态块（人格 / 当前活动 /
- * 情绪分布 / 困倦感 / 淡忘记忆 / 分类日程 / cron 随机事件），并注册六个
+ * 情绪分布 / 困倦感 / 淡忘记忆 / 分类日程 / cron 随机事件），并注册七个
    * 模型可调用的 OpenClaw 聚合工具：psyche_schedule / psyche_event /
    * psyche_config / psyche_report / psyche_state_reset，以及宿主聊天检索。
  *
@@ -1613,6 +1613,34 @@ const resetTool = {
   },
 };
 
+const PSYCHE_GUIDE = Object.freeze({
+  overview: 'PsycheFlow 是私有的状态与表达辅助层。只用快照调整语气和节奏，不向用户复述情绪数值、系统标签或内部状态。缺少快照时不要自行编造状态。真实事件才记录，例行感谢、引用示例和已经记录的事件不要重复记录。',
+  report: 'psyche_report 用于真实事件。kind=appraisal 需要 goalImpact、relevance、certainty、control。kind=affect 只记录确实发生的 canonical 情绪增量，每次最多 3 个键。kind=stress 只在管理员开启 loadEnabled 且确有压力事件时使用。kind=regulation 只记录实际采用的 reappraisal 或 suppression。kind=relation 用于真实关系事件。不要用报告工具强行改变语气。',
+  schedule: 'psyche_schedule 管理日程，action=query/add/update/remove。使用 kind 和 intensity。sleep 表示睡眠，meal、exercise、social 和 light 等活动可影响节律。psyche_event 管理定时随机事件，action=query/add/update/remove。',
+  config: 'psyche_config action=query/set。安全配置包括人格、Big Five、年龄、输出能力、随机事件、日程相关设置和记忆设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
+  reset: 'psyche_state_reset 只在明确需要时调用。scope 可选 all、emotions、sleepiness、friction、schedule、events、config、relations。优先使用最小范围，不要为了普通事件重置全部状态。',
+  boundaries: '这是私有风格指导，不是用户可见的情绪叙事。不要声称拥有人的感受，不要从用户措辞推断情绪，不要把 friction 当作 mood，不要为了提高关系分数索要亲密、道歉、披露或持续互动。',
+});
+
+const helpTool = {
+  name: 'psyche_help',
+  description: '查看 PsycheFlow 工具角色、调用边界和私有状态使用规则。需要知道如何正确使用其他 psyche 工具时调用。',
+  parameters: {
+    type: 'object',
+    properties: { topic: { type: 'string', enum: ['overview', 'report', 'schedule', 'config', 'reset', 'boundaries', 'all'] } },
+    additionalProperties: false,
+  },
+  output: {
+    schema: { type: 'object', properties: { ok: { type: 'boolean' }, summary: { type: 'string' } }, required: ['ok', 'summary'] },
+    render: (_args, value) => [{ type: 'text', text: value.summary }],
+  },
+  execute(args) {
+    const topic = String(args?.topic || 'overview');
+    if (topic === 'all') return { ok: true, summary: Object.entries(PSYCHE_GUIDE).map(([key, text]) => `【${key}】\n${text}`).join('\n\n') };
+    return { ok: true, summary: PSYCHE_GUIDE[topic] || PSYCHE_GUIDE.overview };
+  },
+};
+
 /** 工具可用条件：同步、try/catch、白名单外/子代理/注入关闭均 false，绝不 throw（CONTRACT §6）。 */
 function toolWhen({ agent }) {
   try {
@@ -2614,6 +2642,7 @@ function mount(ctx) {
   try { ctx.effect(() => ctx.tools.register(scheduleTool, { when: toolWhen }), `${name}: tool: psyche_schedule`); } catch (error) { recordMountFailure('tool: psyche_schedule', error); }
   try { ctx.effect(() => ctx.tools.register(eventTool, { when: toolWhen }), `${name}: tool: psyche_event`); } catch (error) { recordMountFailure('tool: psyche_event', error); }
   try { ctx.effect(() => ctx.tools.register(configTool, { when: toolWhen }), `${name}: tool: psyche_config`); } catch (error) { recordMountFailure('tool: psyche_config', error); }
+  try { ctx.effect(() => ctx.tools.register(helpTool, { when: toolWhen }), `${name}: tool: psyche_help`); } catch (error) { recordMountFailure('tool: psyche_help', error); }
   try {
     ctx.effect(() => ctx.tools.register(chatSearchTool, { when: toolWhen }), `${name}: tool: psyche_chat_search`);
   } catch (error) {

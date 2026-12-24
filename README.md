@@ -15,6 +15,7 @@ The DeepSeek Harness port of PsycheFlow. It maintains persona, the OpenClaw-comp
 - OpenClaw capabilities are also available through unified `psyche_schedule`, `psyche_event`, `psyche_config`, `psyche_report`, and `psyche_state_reset`, plus trace/replay, host signals, output metering, schedule `kind/intensity`, historical rate intervals, per-session overrides, and sender admission.
 - The core accepts the complete bundled OpenClaw persona table and custom Big Five vectors. New installations use the OpenClaw weekday sleep and meal schedule and its three default random events.
 - Host parity layers include coalescing async state persistence, common `llm/request` snapshot attachment, HMAC-redacted replayable traces and per-session diagnostics.
+- Models see a compact always-on tool guide in the private snapshot and can call the read-only `psyche_help` tool for detailed usage and boundaries.
 
 The scientific part of session state uses the OpenClaw canonical structure `core`, `bridge` and `lastOutput`, with host metadata stored alongside it. Legacy affect, energy and automatic write-back fields have been removed. Export data before upgrading and initialize sessions again.
 

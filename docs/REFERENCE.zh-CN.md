@@ -31,6 +31,7 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 - DSH 现在有合并写入的异步状态存储层，带按会话锁、有界缓存和 flush。同步提示词 provider 先更新热缓存，再在后台排队写盘。
 - 宿主提供 `llm/request` 时，DSH 会在常见的 system/developer 请求结构中附加冻结的本轮快照。普通 DSH 路径仍然使用 `systemPrompt.context`。
 - 对外 trace 读取会用每会话 HMAC 别名脱敏关系和 cue ID，同时保持可 replay。按会话 diagnostics 会提供 request、signal、stress 和 injection 计数，不新增消息正文。
+- 私有快照会附带一段简短工具指南。`psyche_help` 可以按需返回完整用法和边界，因为 DSH 不会自动把 `SKILL.md` 加入模型上下文。
 
 ## 提示词注入
 

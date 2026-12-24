@@ -1,5 +1,10 @@
 # 更新日志（Changelog）
 
+## 1.3.1 — 2026-12-24
+
+- 增加只读 `psyche_help` 工具，按需提供工具角色、调用边界和私有状态规则。
+- 注入块加入简短常驻工具指南，移除旧的 `psyche_schedule_set/query` 文案。
+
 ## 1.3.0 — 2026-12-24
 
 - 迁移宿主层能力：异步 keyed state store、run snapshot 请求注入、HMAC trace 脱敏、可 replay 的本地 trace export 和按会话 diagnostics。
