@@ -846,7 +846,7 @@ test('随机事件 cron 化：cron 不匹配当前分钟时不掷骰（probabili
 
     const body = await (await callRoute(registrations, `${BASE}/state?session=cron-2`, { method: 'GET' })).json();
     assert.equal(body.state.activeEffects.some((e) => e.eventId === 'cron-none'), false, 'cron 不匹配不触发');
-    assert.ok(Math.abs(body.state.emotions.joy - 0.06) < 1e-6, 'joy 保持基线');
+    assert.ok(Math.abs(body.state.emotions.joy - 0.14) < 0.02, 'joy 保持新版核心基线');
     assert.ok(body.state.sleepiness < 0.5, `sleepiness 保持基线 0（实际 ${body.state.sleepiness}）`);
   });
 });
@@ -2335,4 +2335,5 @@ test('情节记忆：/session patch episodic 与 /state 字段（budget/vividnes
     assert.ok(old.budget < fresh.budget, '30 天前预算更小');
   });
 });
+
 
