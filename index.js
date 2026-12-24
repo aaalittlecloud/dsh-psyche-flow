@@ -84,6 +84,7 @@ import {
   trimMemories,
 } from './lib/memory.mjs';
 import { renderInjection } from './lib/budget.mjs';
+import { coreConfigFor, initialState, sanitizeState, step as coreStep } from './lib/openclaw-core.mjs';
 
 export const name = 'psyche-flow';
 // 所有直接访问的 ctx 服务都必须声明：Cordis 的 ctx 是代理对象，
@@ -475,9 +476,12 @@ function provider(assembly) {
     // 1. 时间驱动推进：情绪分布衰减 + 困倦感恢复/消耗（日程分类率）+ 活动情绪漂移。
     //    会话级设置（SESSION-SCOPED §2）：情绪保持时长与困倦参数读会话状态。
     const prevUpdatedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : now;
-    const advM = advanceEmotions(state.emotionCategories, state.emotions, state.updatedAt, now);
-    state.emotions = advM.values;
-    state.updatedAt = advM.updatedAt;
+    const coreCfg = coreConfigFor({ profile: typeof config.persona === 'string' && config.persona ? config.persona : 'moderate' });
+    const corePrev = state.coreState ? sanitizeState(state.coreState, coreCfg, now) : initialState(coreCfg, state.updatedAt);
+    const coreOut = coreStep(corePrev, now, coreCfg, [{ kind: 'localHour', hour: new Date(now).getHours() }]);
+    state.coreState = coreOut.state;
+    state.emotions = Object.fromEntries(Object.entries(coreOut.intensities).filter(([id]) => ['joy','sadness','anger','calm','fear','disgust','surprise','contempt'].includes(id)));
+    state.updatedAt = now;
     const advE = advanceSleepiness(state, state.sleepinessCfg, mergedSchedule(sessionId), now, config.timezone, state.scheduleTypes);
     state.sleepiness = advE.sleepiness;
     state.sleepinessAt = advE.sleepinessAt;
@@ -1574,8 +1578,13 @@ const appraisalTool = {
       const id = toolSessionId; if (!id) return { ok:false, summary:'无法确定当前会话' };
       const st = getSessionState(id); const n = k => clamp(Number(args?.[k]), 0, 1);
       const impact = clamp(Number(args?.goalImpact), -1, 1) * n('relevance') * n('certainty') * (0.35 + 0.65*n('control'));
-      const deltas = impact >= 0 ? { joy: impact * 0.22, surprise: impact * 0.06 } : { sadness: -impact * 0.16, anger: -impact * 0.10 };
-      st.emotions = normalizeEmotions(applyEmotionDeltas(st.emotions, deltas));
+      const coreCfg = coreConfigFor({ profile: typeof config.persona === 'string' && config.persona ? config.persona : 'moderate' });
+      const t = Date.now();
+      const corePrev = st.coreState ? sanitizeState(st.coreState, coreCfg, t) : initialState(coreCfg, t);
+      const emotion = impact >= 0 ? 'joy' : 'sadness';
+      const coreOut = coreStep(corePrev, t, coreCfg, [{ kind: 'affect', emotion, magnitude: Math.abs(impact) }, { kind: 'localHour', hour: new Date(t).getHours() }]);
+      st.coreState = coreOut.state;
+      st.emotions = Object.fromEntries(Object.entries(coreOut.intensities).filter(([id]) => ['joy','sadness','anger','calm','fear','disgust','surprise','contempt'].includes(id)));
       st.appraisalHistory = Array.isArray(st.appraisalHistory) ? st.appraisalHistory : [];
       st.appraisalHistory.push({ at: Date.now(), impact, agency: String(args?.agency ?? 'circumstance'), note: String(args?.note ?? '').slice(0, 120) });
       st.appraisalHistory = st.appraisalHistory.slice(-40); sessionCache.set(id, st); saveSessionState(id, st);
