@@ -1,6 +1,6 @@
 # 参考说明
 
-宿主适配位于 `index.js`。OpenClaw 同源状态转换位于 `lib/openclaw-core.mjs`，关系模型位于 `lib/openclaw-relation.mjs`。这些模块对相同状态、时间、配置和事件给出相同结果。
+宿主适配位于 `index.js`，状态转换与关系模型位于 `lib/`。这些模块对相同状态、时间、配置和事件给出相同结果。
 
 ## 提示词注入
 

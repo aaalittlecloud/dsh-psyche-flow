@@ -1,6 +1,6 @@
 # Reference
 
-The DSH adapter is in `index.js`. The OpenClaw-compatible state transition is in `lib/openclaw-core.mjs`. Relationship logic is in `lib/openclaw-relation.mjs`. These modules are deterministic for the same state, timestamp, configuration and events.
+The DSH adapter is in `index.js`. State transition and relationship logic are in `lib/`. These modules are deterministic for the same state, timestamp, configuration and events.
 
 ## Prompt injection
 

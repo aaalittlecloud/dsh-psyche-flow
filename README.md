@@ -2,11 +2,11 @@
 
 **English** · [中文](README.zh-CN.md)
 
-The DeepSeek Harness port of OpenClaw PsycheFlow. It maintains persona, eight-emotion affect, two-process sleep, output friction, schedules, relationship evolution and local memory for whitelisted sessions, then injects a bounded state snapshot into the next prompt.
+The DeepSeek Harness port of PsycheFlow. It maintains persona, eight-emotion affect, two-process sleep, output friction, schedules, relationship evolution and local memory for whitelisted sessions, then injects a bounded state snapshot into the next prompt.
 
 ## Features
 
-- OpenClaw-compatible pure state core and time progression.
+- Pure state core and time progression.
 - `psyche_appraise` for cognitive appraisal events.
 - `psyche_relation` for trust, closeness, strain, breach, apology, restitution and follow-through.
 - Two local memory tiers with scientific retrieval scoring and episodic compression.
