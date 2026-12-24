@@ -168,7 +168,7 @@ test('apply 注册：上下文 + 9 条路由 + 7 个工具 + 2 个监听器', ()
     }
 
     const toolNames = registrations.tools.map((t) => t.def.name).sort();
-    assert.deepEqual(toolNames, ['psyche_chat_search', 'psyche_config_query', 'psyche_config_set', 'psyche_event_query', 'psyche_event_set', 'psyche_schedule_query', 'psyche_schedule_set']);
+    assert.deepEqual(toolNames, ['psyche_appraise', 'psyche_chat_search', 'psyche_config_query', 'psyche_config_set', 'psyche_event_query', 'psyche_event_set', 'psyche_schedule_query', 'psyche_schedule_set']);
 
     const events = registrations.listeners.map((l) => l.event).sort();
     assert.deepEqual(events, ['agent/turn-stopping', 'session/event']);
@@ -2335,3 +2335,4 @@ test('情节记忆：/session patch episodic 与 /state 字段（budget/vividnes
     assert.ok(old.budget < fresh.budget, '30 天前预算更小');
   });
 });
+
