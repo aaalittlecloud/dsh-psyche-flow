@@ -85,7 +85,7 @@ import {
 } from './lib/memory.mjs';
 import { renderInjection } from './lib/budget.mjs';
 import { coreConfigFor, initialState, sanitizeState, step as coreStep } from './lib/openclaw-core.mjs';
-import { sanitizeRelations, gateRelations, applyNegativeBuffer } from './lib/openclaw-relation.mjs';
+import { sanitizeRelations, gateRelations, expressionFor } from './lib/openclaw-relation.mjs';
 
 export const name = 'psyche-flow';
 // 所有直接访问的 ctx 服务都必须声明：Cordis 的 ctx 是代理对象，
@@ -551,7 +551,8 @@ function provider(assembly) {
       config.timezone,
       recalled,
       state.personaEnabled === true
-        ? ((typeof state.persona === 'string' && state.persona.trim()) || config.persona)
+        ? `${((typeof state.persona === 'string' && state.persona.trim()) || config.persona)}${(() => { const rel = expressionFor(state.activePartnerId && state.relations ? state.relations[state.activePartnerId] : undefined); return rel ? `
+关系提示：表达风格=${rel.style}，披露层级=${rel.disclosure}，包容表达=${rel.inclusive ? '可用' : '谨慎'}。` : ''; })()}`
         : '',
       state.episodes,
       recalledEpisodes,
