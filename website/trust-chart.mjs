@@ -2,7 +2,7 @@ import { gateRelations } from '../lib/openclaw-relation.mjs';
 
 const DAY = 86_400_000;
 
-/** Render the 100-day relationship experiment used by the DSH relation core. */
+/** Render the 60-day relationship experiment used by the DSH relation core. */
 export function trustChart() {
   const series = (repair) => {
     const start = Date.UTC(2026, 0, 1, 23);
@@ -21,10 +21,10 @@ export function trustChart() {
     for (let day = 12; day <= 16; day += 1) schedule[day] = social(repair ? 'followThrough' : 'presence');
     let relations = {};
     const points = [];
-    for (let day = 0; day <= 100; day += 1) {
+    for (let day = 0; day <= 60; day += 1) {
       const now = start + day * DAY;
       relations = gateRelations(schedule[day] ? [schedule[day]] : [], relations, partnerId, now, {}).relations;
-      points.push({ x: day * 600 / 100, value: relations[partnerId]?.trust ?? 0 });
+      points.push({ x: day * 600 / 60, value: relations[partnerId]?.trust ?? 0 });
     }
     return points;
   };
@@ -45,13 +45,13 @@ export function trustChart() {
   const finalValues = [routine.at(-1)?.value ?? 0, repaired.at(-1)?.value ?? 0];
   return `<div class="plot">
     <div class="scale" aria-hidden="true">${levels.map((v) => `<span style="top:${y(v)}%">${v.toFixed(2)}</span>`).join('')}</div>
-    <svg class="trust" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="DSH 关系信任 100 天模拟，未修复与完成修复的对照，最终值 ${finalValues.map((v) => v.toFixed(3)).join(' / ')}">
+    <svg class="trust" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="DSH 关系信任 60 天模拟，未修复与完成修复的对照，最终值 ${finalValues.map((v) => v.toFixed(3)).join(' / ')}">
       ${levels.map((v) => `<line x1="0" y1="${y(v)}" x2="600" y2="${y(v)}"/>`).join('')}
       <line x1="300" x2="300" y1="0" y2="100"/>
       <path class="routine" d="${stepPath(routine)}"/>
       <path d="${stepPath(repaired)}"/>
     </svg>
     <div class="ends">${finalValues.map((v) => `<span style="top:${y(v)}%">${v.toFixed(3)}</span>`).join('')}</div>
-    <div class="days"><b>第 0 天</b><b>第 50 天</b><b>第 100 天</b></div>
+    <div class="days"><b>第 0 天</b><b>第 30 天</b><b>第 60 天</b></div>
   </div>`;
 }
