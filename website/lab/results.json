@@ -1,0 +1,58 @@
+{
+  "heldOut": {
+    "n": 51,
+    "baseline": 32.54973444093519,
+    "candidate": 7.463572277742274,
+    "constant": 6.1568627450980395
+  },
+  "behavior": [
+    {
+      "control": {
+        "forecast": 89.375
+      },
+      "injected": {
+        "forecast": 89.75
+      }
+    },
+    {
+      "control": {
+        "forecast": 61.25
+      },
+      "injected": {
+        "forecast": 61.875
+      }
+    },
+    {
+      "control": {
+        "forecast": 73.125
+      },
+      "injected": {
+        "forecast": 71.875
+      }
+    },
+    {
+      "control": {
+        "forecast": 72.5
+      },
+      "injected": {
+        "forecast": 77.5
+      }
+    },
+    {
+      "control": {
+        "forecast": 84.375
+      },
+      "injected": {
+        "forecast": 82.5
+      }
+    }
+  ],
+  "transfer": {
+    "baseline": 23.360608822440017,
+    "candidate": 9.73774204403162,
+    "constant": 13.848214285714286,
+    "scaled": 9.667921720926334
+  },
+  "breachBias": 18.024105437499998
+}
+

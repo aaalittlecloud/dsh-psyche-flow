@@ -1,7 +1,7 @@
 {
   "name": "dsh-psyche-flow",
-  "version": "1.1.1",
-  "description": "Living inner state for whitelisted chat sessions: a token-budgeted block with persona, emotion distribution, sleepiness, classified schedule, cron random events and fading memories, plus tools the model can use to manage them.",
+  "version": "1.0.0",
+  "description": "OpenClaw-compatible emotional state, relationship and scientific memory core for DeepSeek Harness.",
   "type": "module",
   "main": "index.js",
   "author": "aaaLittleCloud",
@@ -28,7 +28,7 @@
     "dsh": ">=0.2.0"
   },
   "scripts": {
-    "test": "node --test test/config.test.mjs test/schedule.test.mjs test/emotions.test.mjs test/energy.test.mjs test/events.test.mjs test/memory.test.mjs test/budget.test.mjs test/host.test.mjs"
+    "test": "node --test test/config.test.mjs test/schedule.test.mjs test/emotions.test.mjs test/energy.test.mjs test/events.test.mjs test/memory.test.mjs test/budget.test.mjs test/host.test.mjs test/scientific-memory.test.mjs"
   },
   "keywords": [
     "dsh",
@@ -51,5 +51,8 @@
       ],
       "platform": "web"
     }
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.0"
   }
 }

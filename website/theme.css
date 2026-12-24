@@ -1,0 +1,7 @@
+#theme{border:1px solid var(--rim);position:relative;display:grid;place-items:center;padding:0;background:var(--glass);height:36px;width:36px;border-radius:50%;color:var(--ink);box-shadow:0 4px 12px #1025690c}
+#theme svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#theme svg>*{display:none}
+#theme[data-mode=auto] .auto,#theme[data-mode=light] .light,#theme[data-mode=dark] .dark{display:block}
+#theme output{position:absolute;top:calc(100% + 8px);right:0;font:13px/1.3 system-ui;white-space:nowrap;background:var(--ink);color:var(--ground,#eee);border-radius:10px;padding:6px 10px;visibility:hidden}
+#theme:is(:hover,:focus-visible) output{visibility:visible}
+

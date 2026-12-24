@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script>/* THEME */</script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" type="image/svg+xml" href="cloud.svg">
+<title>PsycheFlow · {{状态回放与实验|Replay & research}}</title>
+<style>/* CSS */</style>
+</head>
+<body>
+<div class="sky" aria-hidden="true"><div class="aurora"></div><svg id="waves" viewBox="0 0 1600 940" preserveAspectRatio="none"></svg></div>
+<header class="wrap">
+  <a class="brand" href="{{zh.html|index.html}}"><!-- CLOUD -->PsycheFlow<small>{{version}}</small></a>
+  <nav><a href="#replay" id="replayLink">{{状态回放|Replay}}</a><a href="#research" id="researchLink">{{实验结果|Research}}</a></nav>
+  <div class="links">/* SWITCH */<a id="language" href="{{lab.html|lab-zh.html}}">{{English|中文}}</a><a class="repo" href="https://github.com/aaalittlecloud/dsh-psyche-flow" target="_blank" rel="noopener">GitHub <span>↗</span></a></div>
+</header>
+<main class="wrap" id="replay">
+  <section class="intro">
+    <div><div class="title"><h1>{{状态回放|State replay}}</h1><span id="match" role="status"></span></div><p id="description"></p></div>
+    <div class="actions"><button id="download"><svg viewBox="0 0 20 20"><path d="M10 2v11m-4-4 4 4 4-4M3 12v5h14v-5"/></svg>{{导出|Export}}</button><button id="open" class="primary"><svg viewBox="0 0 20 20"><path d="M10 13V2m-4 4 4-4 4 4M3 12v5h14v-5"/></svg>{{导入轨迹|Import trace}}</button><input hidden type="file" accept=".json,application/json" id="file"></div>
+  </section>
+  <div role="alert" id="error" hidden></div>
+  <section class="switches panel">
+    <label>{{场景|Scenario}}<select id="scenario"><option value="repair">{{180 天 · 道歉后履约|180 days · Follow-through}}</option><option value="presence">{{180 天 · 道歉后普通接触|180 days · Ordinary contact}}</option><option value="day">{{24 小时 · 日常事件|24 hours · Daily events}}</option></select></label>
+    <label>{{人格|Profile}}<select id="profile"><option value="balanced">{{均衡型|Balanced}}</option><option value="reactive">{{敏感反应型|Reactive}}</option><option value="resilient">{{高韧性型|Resilient}}</option></select></label>
+    <label>{{关键事件|Event}}<select id="jumpEvent"></select></label>
+  </section>
+  <div class="top grid">
+    <section class="panel timeline">
+      <div class="row"><h2>{{状态轨迹|State trajectory}}</h2><select id="mode" aria-label="{{轨迹指标|Trajectory metric}}"><option>{{八种情绪|Eight emotions}}</option><option>{{困倦与烦躁|Sleep & friction}}</option><option>{{压力与关系|Stress & relationships}}</option></select></div>
+      <div id="legend"></div>
+      <div id="plot" role="slider" tabindex="0" aria-valuemin="1" aria-label="{{点选曲线或按左右键选择时间|Select time on chart or use arrow keys}}"></div>
+    </section>
+    <section class="panel plane">
+      <div class="row"><h2>{{效价与唤醒|Affect map}}</h2><small>{{相对静息基线|Relative to baseline}}</small></div>
+      <div id="plane"></div>
+      <div id="coords" class="row mono"></div>
+    </section>
+  </div>
+  <section class="panel focus">
+    <div><small id="index"></small><h2 id="event"></h2></div>
+    <div class="readouts" id="readouts"></div>
+    <div class="stamp"><b id="time" class="mono"></b><small id="clock"></small></div>
+  </section>
+  <section id="assessment" class="panel" hidden>
+{{    <div class="row"><h2>认知评价对照</h2><button id="restore">恢复本帧评价</button></div>|    <div class="row"><h2>Appraisal comparison</h2><button id="restore">Restore this frame</button></div>}}
+{{    <p>在相同的关系历史和人格下调整评价。目标受阻时还可比较注意转移与认知重评。只重算当前帧，原始轨迹保持不变。</p>|    <p>Compare interpretations of this event. For a blocked goal, try distraction or reappraisal. Only this frame changes. Relationship history and profile stay fixed.</p>}}
+    <div id="sliders"></div>
+    <div id="trial"></div>
+  </section>
+  <div class="bottom grid">
+    <section class="panel">
+{{      <h2>输入的即时影响</h2>|      <h2>Immediate input effect</h2>}}
+{{      <p>当前强度减去对照值。保持相同的起点、时钟和日程。</p>|      <p>Current intensity minus the control. Same start, clock and schedule.</p>}}
+{{      <select id="omit" aria-label="对照组移除的输入"></select>|      <select id="omit" aria-label="Input removed in the control"></select>}}
+{{      <div class="bars headings"><span>情绪</span><span>强度 0 – 1</span><span>当前</span><span>差值</span></div>|      <div class="bars headings"><span>Emotion</span><span>Intensity 0 – 1</span><span>Current</span><span>Delta</span></div>}}
+      <div id="emotions"></div>
+    </section>
+    <section class="panel">
+{{      <h2>状态变化</h2><p>同一步计算前后的状态值</p>|      <h2>State changes</h2><p>Values before and after the same step</p>}}
+      <div id="metrics"></div>
+    </section>
+    <section class="panel evidence">
+{{      <div class="row"><h2>计算路径</h2><small id="accepted"></small></div>|      <div class="row"><h2>Computation path</h2><small id="accepted"></small></div>}}
+      <div id="path"></div>
+    </section>
+  </div>
+{{  <details class="panel"><summary>查看本帧的输入、配置与完整计算结果</summary><pre id="raw"></pre></details>|  <details class="panel"><summary>Show inputs, config and full result for this frame</summary><pre id="raw"></pre></details>}}
+  <footer>{{轨迹在浏览器内计算，不上传文件。数值仅描述模拟状态。|Files stay in your browser. Results describe a simulation.}}</footer>
+</main>
+<main class="wrap" id="research" hidden>
+  <section class="intro"><div><h1>{{失约之后，信任如何变化？|Trust after a broken promise}}</h1><p>{{DeepSeek Flash · 16 个虚构协作项目 · 4.2.1 · 640 次有效生成|DeepSeek Flash · 16 fictional projects · 4.2.1 · 640 valid generations}}</p></div>
+  </section>
+  <div class="grid study">
+    <section class="panel"><h2>{{模型估计，搭档下次能按时交稿吗？|How likely is the next delivery to be on time?}}</h2>
+    <p>{{两组模型都能看到各自的对话历史，标准注入组还会收到插件状态。图中是模型给出的按时交稿概率，取八个虚构项目的平均值（%）。|Both groups saw their own conversation history. The standard group also received plugin state. Each bar shows the model’s estimated chance of on-time delivery, averaged over eight fictional projects (%).}}</p>
+    <div class="key"><span>{{无注入|No injection}}</span><span>{{标准注入|Standard injection}}</span></div>
+    <div id="forecasts"></div>
+    <p>{{第 30 天道歉后，搭档要么保持普通联系，要么继续兑现承诺。第 180 天，两条路径上的注入差异方向相反。这项实验没有衡量聊天是否更自然。|After the day 30 apology, the partner either stayed in touch or kept further promises. By day 180, the effect of injection on the estimates ran in opposite directions across the two paths. This study did not measure conversational naturalness.}}</p></section>
+    <section class="panel"><h2>{{新情节中的误差|Error on new scenarios}}</h2><p>{{112 个评分点的平均绝对误差，单位为百分点。越低越接近模型回答。|Mean absolute error over 112 scored turns, in percentage points. Lower is closer to model responses.}}</p>
+    <div id="loss"></div><p id="bias"></p></section>
+  </div>
+  <section class="panel note"><h2>{{为什么保留默认参数？|Why keep the defaults?}}</h2><p id="finding"></p><p>{{两轮使用同一协议，八个主实验项目中前五个拟合，后三个留出。另有八个项目更换了事件顺序。没有真人结果标签，误差只反映对模型自报预测的近似程度。|Both runs fit five projects and hold out three. Eight further projects change event order. Scores measure agreement with model forecasts. No real human outcomes were observed.}}</p>
+    <a href="https://github.com/aaalittlecloud/dsh-psyche-flow/blob/main/docs/EXPERIMENTS{{.zh-CN.md|.md}}" target="_blank" rel="noopener">{{查看研究方法与局限 ↗|Methods and limitations ↗}}</a>
+  </section>
+</main>
+<script>/* JS */</script>
+</body></html>
+

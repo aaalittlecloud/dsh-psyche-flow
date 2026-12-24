@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>小云朵</title>
+  <defs>
+    <linearGradient id="sky" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#60d9ff"/>
+      <stop offset="1" stop-color="#4165f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="18" fill="url(#sky)"/>
+  <path fill="white" d="M19 47a10 10 0 0 1-1.6-19.87 15 15 0 0 1 29.25 1.04A9.5 9.5 0 0 1 46 47Z"/>
+</svg>
+
