@@ -144,7 +144,7 @@ h1,:lang(en) h1{font-size:clamp(46px,9.5vw,70px);margin:18px 0 15px}
 .persona-directory-table{width:100%;min-width:760px;border-collapse:separate;border-spacing:9px;font-size:14px;table-layout:fixed}
 .persona-directory-table caption{padding:4px 9px 9px;text-align:left;color:var(--sub);font-size:12px}
 .persona-directory-table td{width:20%;padding:14px 15px;border:1px solid var(--edge);border-radius:14px;text-align:left;white-space:normal;line-height:1.35;font-weight:650;color:var(--ink);background:#ffffff30;transition:background .2s,border-color .2s,transform .2s}
-.persona-directory-table tbody tr:hover td{background:var(--control)}
+.persona-directory-table td:hover{background:var(--control);border-color:var(--accent);transform:translateY(-2px)}
 .persona-group th{padding:14px 12px 9px;color:var(--accent);background:linear-gradient(90deg,#ffffff18,transparent);font-size:12px;letter-spacing:.04em}
 .persona-group small{display:block;margin-top:4px;color:var(--sub);font-size:11px;font-weight:450;letter-spacing:0}
 .trait-value{display:inline-grid;place-items:center;min-width:42px;padding:3px 7px;border:1px solid var(--edge);border-radius:8px;background:#ffffff18;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--sub)}

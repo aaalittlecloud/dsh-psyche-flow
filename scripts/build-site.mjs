@@ -36,32 +36,31 @@ const BASIC_LABELS = {
 const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const FEATURED_PERSONAS = {
   'zh-CN': [
-    'balanced', 'batman', 'cao_cao', 'chatgpt_long', 'data', 'deepseek_fish',
-    'doraemon', 'duolingo', 'garfield', 'gojo', 'hamlet', 'li_yun_long',
-    'luo_tianyi', 'mario', 'moderate', 'naruto', 'neo', 'pikachu', 'sherlock',
-    'spider_man', 'sponge_bob', 'superman', 'tony_stark', 'wukong', 'zhen_huan',
+    'ailong', 'anxin', 'balanced', 'cao_cao', 'doubao', 'doraemon', 'gao_qi_qiang',
+    'gojo', 'hamlet', 'harley_quinn', 'joker', 'liu_bei', 'luo_tianyi', 'mario',
+    'mei_changsu', 'moderate', 'nezha', 'pikachu', 'sherlock', 'tony_stark',
+    'wednesday', 'wukong', 'zelda', 'zhen_huan', 'zhuge_liang',
   ],
   en: [
-    'balanced', 'batman', 'cao_cao', 'chatgpt_long', 'data', 'deepseek_fish',
-    'doraemon', 'elsa', 'garfield', 'gojo', 'hamlet', 'mario', 'moderate', 'naruto', 'neo',
-    'pikachu', 'sherlock', 'sponge_bob', 'spider_man', 'superman', 'tony_stark',
-    'walter_white', 'wednesday', 'wukong', 'zelda',
+    'aragorn', 'balanced', 'batman', 'chandler', 'doraemon', 'elsa', 'frodo', 'gandalf', 'goku',
+    'hamlet', 'harley_quinn', 'harry', 'joker', 'mario', 'moderate', 'monica', 'pikachu',
+    'sherlock', 'spider_man', 'sponge_bob', 'superman', 'tony_stark', 'wednesday', 'wukong', 'zelda',
   ],
 };
 const FEATURED_NAMES = {
   'zh-CN': {
-    balanced: '平衡', moderate: '适中', batman: '蝙蝠侠', cao_cao: '曹操', chatgpt_long: 'ChatGPT 龙娘',
-    data: 'Data', deepseek_fish: '蓝色大肥鱼', doraemon: '哆啦A梦', duolingo: '多邻国 Duo', garfield: '加菲猫',
-    gojo: '五条悟', hamlet: 'Hamlet', li_yun_long: '李云龙', luo_tianyi: '洛天依', mario: '马里奥',
-    naruto: '鸣人', neo: 'Neo', pikachu: '皮卡丘', sherlock: 'Sherlock Holmes', spider_man: '蜘蛛侠',
-    sponge_bob: '海绵宝宝', superman: '超人', tony_stark: '钢铁侠', wukong: '孙悟空', zelda: 'Zelda', zhen_huan: '甄嬛',
+    ailong: '奶龙', anxin: '安欣', balanced: '平衡', cao_cao: '曹操', doubao: '豆包豆姐', doraemon: '哆啦A梦',
+    gao_qi_qiang: '高启强', gojo: '五条悟', hamlet: 'Hamlet', harley_quinn: '小丑女', joker: '小丑',
+    liu_bei: '刘备', luo_tianyi: '洛天依', mario: '马里奥', mei_changsu: '梅长苏', moderate: '适中',
+    nezha: '哪吒', pikachu: '皮卡丘', sherlock: 'Sherlock Holmes', tony_stark: '钢铁侠', wednesday: 'Wednesday',
+    wukong: '孙悟空', zelda: 'Zelda', zhen_huan: '甄嬛', zhuge_liang: '诸葛亮',
   },
   en: {
-    balanced: 'Balanced', moderate: 'Moderate', batman: 'Batman', cao_cao: 'Cao Cao', chatgpt_long: 'ChatGPT',
-    data: 'Data', deepseek_fish: 'DeepSeek', doraemon: 'Doraemon', elsa: 'Elsa', garfield: 'Garfield', gojo: 'Satoru Gojo',
-    hamlet: 'Hamlet', mario: 'Mario', naruto: 'Naruto Uzumaki', neo: 'Neo', pikachu: 'Pikachu',
-    sherlock: 'Sherlock Holmes', sponge_bob: 'SpongeBob', spider_man: 'Spider-Man', superman: 'Superman',
-    tony_stark: 'Tony Stark', walter_white: 'Walter White', wednesday: 'Wednesday Addams', wukong: 'Sun Wukong', zelda: 'Zelda',
+    aragorn: 'Aragorn', balanced: 'Balanced', batman: 'Batman', chandler: 'Chandler Bing', doraemon: 'Doraemon', elsa: 'Elsa',
+    frodo: 'Frodo Baggins', gandalf: 'Gandalf', goku: 'Son Goku', hamlet: 'Hamlet', harley_quinn: 'Harley Quinn',
+    harry: 'Harry Potter', joker: 'The Joker', mario: 'Mario', moderate: 'Moderate', monica: 'Monica Geller',
+    pikachu: 'Pikachu', sherlock: 'Sherlock Holmes', spider_man: 'Spider-Man', sponge_bob: 'SpongeBob',
+    superman: 'Superman', tony_stark: 'Tony Stark', wednesday: 'Wednesday Addams', wukong: 'Sun Wukong', zelda: 'Zelda',
   },
 };
 function personaDirectory(lang) {
