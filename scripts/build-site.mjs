@@ -34,24 +34,27 @@ const BASIC_LABELS = {
   },
 };
 const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-const trait = value => `${value > 0 ? '+' : ''}${Number(value).toFixed(2)}`;
 function personaDirectory(lang) {
   const en = lang === 'en';
+  const columns = 4;
   const groups = [
     ['basic', en ? 'Basic personalities' : '基础人格', en ? 'Stable Big Five starting points and adjective presets' : '稳定的 Big Five 起点与形容词预设'],
     ['character', en ? 'Character personalities' : '角色人格', en ? 'Named creative portraits with illustrative vectors' : '使用真实名称的创作型人格画像，向量仅作方向示意'],
   ];
   const rows = groups.map(([key, title, note]) => {
-    const header = `<tr class="persona-group"><th colspan="7">${esc(title)}<small>${esc(note)}</small></th></tr>`;
-    const body = PERSONA_GROUPS[key].map(id => {
+    const names = PERSONA_GROUPS[key].map(id => {
       const entry = PERSONAS[id];
-      const name = key === 'basic' ? (BASIC_LABELS[lang][id] ?? id) : (entry.label ?? id);
-      const vector = entry.vector;
-      return `<tr><th scope="row">${esc(name)}</th><td><code>${esc(id)}</code></td>${['openness', 'conscientiousness', 'extraversion', 'agreeableness', 'neuroticism'].map(key => `<td><span class="trait-value" title="${esc(trait(vector[key]))}">${esc(trait(vector[key]))}</span></td>`).join('')}</tr>`;
-    }).join('');
-    return header + body;
+      return key === 'basic' ? (BASIC_LABELS[lang][id] ?? id) : (entry.label ?? id);
+    });
+    const body = [];
+    for (let index = 0; index < names.length; index += columns) {
+      const cells = names.slice(index, index + columns).map(name => `<td>${esc(name)}</td>`);
+      while (cells.length < columns) cells.push('<td aria-hidden="true"></td>');
+      body.push(`<tr class="persona-row persona-${key}">${cells.join('')}</tr>`);
+    }
+    return `<tr class="persona-group"><th colspan="${columns}">${esc(title)}<small>${esc(note)}</small></th></tr>${body.join('')}`;
   }).join('');
-  return `<section class="persona-directory glass" aria-labelledby="persona-directory-title"><div class="directory-heading"><div><div class="eyebrow">${en ? 'One table, every personality' : '一张表，完整人格目录'}</div><h3 id="persona-directory-title">${en ? 'Choose a direction, never a prompt.' : '选择表达方向，不加载人格提示词。'}</h3></div><p>${en ? 'Every entry resolves to a Big Five vector. The page uses real character names for readability, while the model and configuration use the lowercase English id shown beside each name.' : '每个条目最终都解析为 Big Five 向量。网页直接显示角色真实名称，模型与配置使用名称旁的英文小写 id。人格只提供数值方向，不提供角色台词或人格提示词。'}</p></div><div class="persona-table-scroll"><table class="persona-directory-table"><caption>${en ? 'Directional vectors · O openness · C conscientiousness · E extraversion · A agreeableness · N neuroticism' : '方向性向量 · O 开放性 · C 尽责性 · E 外向性 · A 宜人性 · N 神经质'}</caption><thead><tr><th scope="col">${en ? 'Display name' : '显示名称'}</th><th scope="col">ID</th><th scope="col">O</th><th scope="col">C</th><th scope="col">E</th><th scope="col">A</th><th scope="col">N</th></tr></thead><tbody>${rows}</tbody></table></div><p class="directory-note">${en ? 'Personality vectors are illustrative engineering presets. They adjust expression and appraisal tendencies, never facts, permissions or a real person’s psychology.' : '人格向量是工程预设的方向性示意，只调节表达和评价倾向，不替模型编写台词，不改变权限，也不用于判断真人心理。'}</p></section>`;
+  return `<section class="persona-directory glass" aria-labelledby="persona-directory-title"><div class="directory-heading"><div><div class="eyebrow">${en ? 'One table, every personality' : '一张表，完整人格目录'}</div><h3 id="persona-directory-title">${en ? 'Complete persona directory.' : '完整人格目录。'}</h3></div><p>${en ? 'The table shows real character names only. Configuration keeps the lowercase English ids in the reference and skill docs. Personas provide Big Five direction presets, never persona prompts or character lines.' : '表格只展示人格名称。配置中的英文小写 ID 保留在参考文档和随包技能中。人格只提供 Big Five 方向预设，不提供人格提示词或角色台词。'}</p></div><div class="persona-table-scroll"><table class="persona-directory-table"><caption>${en ? 'Basic and character personalities · names only' : '基础人格与角色人格 · 仅显示名称'}</caption><thead><tr><th scope="col" colspan="${columns}">${en ? 'Persona names' : '人格名称'}</th></tr></thead><tbody>${rows}</tbody></table></div><p class="directory-note">${en ? 'These names are creative engineering presets. They adjust expression and appraisal tendencies, never facts, permissions or a real person’s psychology.' : '这些名称对应创作型工程预设，只调节表达和评价倾向，不改变事实与权限，也不用于判断真人心理。'}</p></section>`;
 }
 for (const lab of [false]) {
   const dir = lab ? 'website/lab' : 'website';

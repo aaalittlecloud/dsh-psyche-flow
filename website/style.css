@@ -2,6 +2,8 @@
 :root{--ink:#142040;--sub:#465774;--accent:#385ddd;--rim:#ffffffce;--glass:#ffffff7a;--ground:#f7f9ff;--edge:#5a78b426;--highlight:#fff;--shadow:0 16px 55px -20px #344c952e;--bloom:#b0d7ff8c;--haze:#d2beff75;--blush:#ffd1e178;--control:#ffffffdc;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--ground);scroll-behavior:smooth}
 :root[data-theme=dark]{--ink:#f3f5ff;--sub:#b5c3e1;--accent:#a4bdff;--rim:#ffffff23;--glass:#1923418c;--ground:#090e20;--edge:#cfdbff22;--highlight:#ffffff1a;--shadow:0 14px 45px -16px #01041192;--bloom:#114c9373;--haze:#53369763;--blush:#8d457845;--control:#ffffff26}
 body,figure,h1,h2,h3,p{margin:0}
+body{user-select:none}
+code,pre,input,textarea,[contenteditable=true]{user-select:text}
 a,button{color:inherit;font:inherit;text-decoration:none;touch-action:manipulation;cursor:pointer;transition:background .22s,transform .22s,color .22s}
 button{border:0;background:none;padding:0}
 svg{display:block}
@@ -139,16 +141,15 @@ h1,:lang(en) h1{font-size:clamp(46px,9.5vw,70px);margin:18px 0 15px}
 .directory-heading h3{margin:12px 0 0;font-size:clamp(25px,3vw,38px);line-height:1.2;letter-spacing:-.03em}
 .directory-heading p{margin:0;max-width:42em;font-size:15px;line-height:1.75}
 .persona-table-scroll{overflow-x:auto;overflow-y:visible;max-height:none;border:1px solid var(--edge);border-radius:20px;background:#ffffff20;overscroll-behavior:visible}
-.persona-directory-table{width:100%;min-width:760px;border-collapse:separate;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums}
+.persona-directory-table{width:100%;min-width:640px;border-collapse:separate;border-spacing:0;font-size:14px;table-layout:fixed}
 .persona-directory-table caption{padding:14px 16px;text-align:left;color:var(--sub);font-size:12px;border-bottom:1px solid var(--edge)}
 .persona-directory-table thead{background:color-mix(in srgb,var(--ground) 82%,transparent)}
-.persona-directory-table th,.persona-directory-table td{padding:10px 12px;border-bottom:1px solid var(--edge);text-align:left;white-space:nowrap}
+.persona-directory-table th,.persona-directory-table td{padding:10px 12px;border-bottom:1px solid var(--edge);text-align:left;white-space:normal}
 .persona-directory-table thead th{color:var(--sub);font-size:11px;letter-spacing:.06em}
 .persona-directory-table tbody th{font-weight:650;color:var(--ink)}
-.persona-directory-table tbody td{color:var(--sub)}
+.persona-directory-table tbody tr.persona-row td{width:25%;font-weight:650;color:var(--ink)}
 .persona-directory-table tbody tr:not(.persona-group):hover{background:#ffffff18}
 .persona-directory-table tbody tr:last-child th,.persona-directory-table tbody tr:last-child td{border-bottom:0}
-.persona-directory-table code{font-size:11px;color:var(--accent)}
 .persona-group th{padding:14px 12px 9px;color:var(--accent);background:linear-gradient(90deg,#ffffff18,transparent);font-size:12px;letter-spacing:.04em}
 .persona-group small{display:block;margin-top:4px;color:var(--sub);font-size:11px;font-weight:450;letter-spacing:0}
 .trait-value{display:inline-grid;place-items:center;min-width:42px;padding:3px 7px;border:1px solid var(--edge);border-radius:8px;background:#ffffff18;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--sub)}
