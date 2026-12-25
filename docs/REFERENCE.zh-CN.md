@@ -2,6 +2,8 @@
 
 宿主适配位于 `index.js`，状态转换与关系模型位于 `lib/`。这些模块对相同状态、时间、配置和事件给出相同结果。
 
+如果你是第一次使用，先看主页的[功能地图](https://aaalittlecloud.github.io/dsh-psyche-flow/)，再按需阅读本页的内核、注入、记忆和宿主章节。模型可以调用只读工具 `psyche_help` 获取同样的使用路径。
+
 ## 与 OpenClaw 的内核对齐
 
 DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一次 `advance()`，由桥接层统一处理评价、情绪增量、关系事件、睡眠状态、日程活动、allostatic load、PRC/zeitgeber 和显示层睡眠修正。渲染层只读取这一轮快照，不再自行重新计算科学情绪。
@@ -57,4 +59,4 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 
 ## Skills
 
-`skills/psyche-flow/SKILL.md` 会随包提供，作为私有使用参考。DSH 1.3 目前没有 OpenClaw 的自动 skill-discovery registry，因此安装插件不会静默注册原生 skill。模型可以调用 `psyche_help` 获取同源规则，DSH 宿主或工作区工具也可以显式加载这个文件。
+`skills/psyche-flow/SKILL.md` 会随包提供，作为私有使用参考。DSH 目前没有 OpenClaw 的自动 skill-discovery registry，因此安装插件不会静默注册原生 skill。模型可以调用 `psyche_help` 获取同源规则，DSH 宿主或工作区工具也可以显式加载这个文件。

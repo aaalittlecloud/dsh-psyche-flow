@@ -16,6 +16,7 @@
 <header class="wrap">
   <a class="brand" href="#home"><!-- CLOUD -->PsycheFlow</a>
   <nav aria-label="{{导航|Navigation}}">
+    <a class="wide" href="#capabilities">{{特性|Features}}</a>
     <a class="wide" href="https://github.com/aaalittlecloud/dsh-psyche-flow/blob/main/docs/REFERENCE{{.zh-CN.md|.md}}">{{文档|Docs}}</a>
     <a href="https://github.com/aaalittlecloud/dsh-psyche-flow" class="github">GitHub ↗</a>
   </nav>
@@ -28,7 +29,7 @@
     <p>{{让 AI 陪伴少一点套话。<br>情绪、精力和信任，随你们的相处而变。|Give your DeepSeek Harness companion more to go on than a familiar phrase. Mood, energy and trust evolve over time.}}</p>
     <div class="actions">
       <a class="btn primary" href="#start">{{开始使用|Get started}} <svg viewBox="0 0 20 20"><path d="M3 10h14m-6-6 6 6-6 6"/></svg></a>
-      <a class="btn" href="#experience"><svg viewBox="0 0 20 20"><path d="M1 11h4l3-8 4 14 3-8 2 2h2"/></svg>{{看看区别|See how}}</a>
+      <a class="btn" href="#capabilities"><svg viewBox="0 0 20 20"><path d="M1 11h4l3-8 4 14 3-8 2 2h2"/></svg>{{看看能力|See capabilities}}</a>
     </div>
   </div>
   <figure class="art">
@@ -40,8 +41,59 @@
     </figcaption>
   </figure>
 </section>
-<a class="down" href="#experience" aria-label="{{继续浏览|Scroll down}}"><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></a>
+<a class="down" href="#capabilities" aria-label="{{继续浏览|Scroll down}}"><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></a>
 </div>
+<section id="capabilities" class="capabilities">
+  <div class="wrap">
+    <div class="section-heading">
+      <div>
+        <div class="eyebrow">{{八个相互连接的层次|Eight connected layers}}</div>
+        <h2>{{让陪伴有来处，也有分寸。|A companion with context and restraint.}}</h2>
+      </div>
+      <p>{{PsycheFlow 把时间、互动和关系变成可解释的状态，让每次回应都有连续性，又把隐私、可控性和不确定性留在边界内。|PsycheFlow turns time, interaction and relationships into an explainable state, giving replies continuity while keeping privacy, control and uncertainty inside clear boundaries.}}</p>
+    </div>
+    <div class="feature-grid">
+      <article class="glass feature-card"><span class="feature-icon">◌</span><h3>{{会变化的状态|A state that changes}}</h3><p>{{八维情绪、压力、睡眠和烦躁随时间与互动推进，避免每轮都回到同一种语气。|Eight affect dimensions, stress, sleep and friction progress with time and interaction instead of resetting to one tone.}}</p></article>
+      <article class="glass feature-card"><span class="feature-icon">↗</span><h3>{{关系有证据|Relationships with evidence}}</h3><p>{{信任、亲密度、紧张与依恋倾向共同影响表达。失约会留下痕迹，持续履约才会让关系恢复。|Trust, closeness, strain and attachment shape expression together. A broken promise leaves a trace, and repair comes through follow-through.}}</p></article>
+      <article class="glass feature-card"><span class="feature-icon">⌁</span><h3>{{记得关键片段|Memory with restraint}}</h3><p>{{本地记忆分层保存，科学召回按相关性、时间和重要性排序，避免把每句话都变成负担。|Local memory uses two tiers. Retrieval weighs relevance, time and importance so every sentence does not become a burden.}}</p></article>
+      <article class="glass feature-card"><span class="feature-icon">◷</span><h3>{{日程与身体节奏|Schedules and body rhythms}}</h3><p>{{睡眠压力、三餐、作息、随机事件和宿主信号都能参与状态推进，行为会有节奏而非随机漂移。|Sleep pressure, meals, routines, timed events and host signals can shape progression with a rhythm instead of random drift.}}</p></article>
+      <article class="glass feature-card"><span class="feature-icon">⌘</span><h3>{{可解释、可回放|Explainable and replayable}}</h3><p>{{报告、trace/replay、状态重置和实验页展示每一步计算路径，方便调试、比较和复现。|Reports, trace/replay, reset and the lab expose the computation path for debugging, comparison and reproduction.}}</p></article>
+      <article class="glass feature-card"><span class="feature-icon">⌑</span><h3>{{宿主级可靠性|Host-grade reliability}}</h3><p>{{会话白名单、请求注入、异步持久化、脱敏 trace、输出计量和按会话 diagnostics 一起工作。|Session admission, request injection, async persistence, redacted traces, output metering and per-session diagnostics work together.}}</p></article>
+      <article class="glass feature-card"><span class="feature-icon">✦</span><h3>{{模型能自助了解|Model-readable guidance}}</h3><p>{{随包 skill 和只读 psyche_help 解释工具职责、最小示例与参数边界，宿主不需要把所有文档塞进每轮上下文。|The bundled skill and read-only psyche_help explain tool roles, minimal examples and parameter boundaries without bloating every prompt.}}</p></article>
+      <article class="glass feature-card"><span class="feature-icon">⌂</span><h3>{{隐私与管理员边界|Private by default}}</h3><p>{{插件不主动发消息，会话文件留在本机。宿主管理员控制科学参数和诊断范围，模型保留安全的表达调节空间。|It never initiates messages, and session files stay local. Hosts control scientific parameters and diagnostics while the model keeps safe presentation controls.}}</p></article>
+    </div>
+    <div class="tool-ribbon glass" aria-label="{{可用工具|Available tools}}">
+      <span>{{模型可用 · psyche_help 可自助了解|For the model · psyche_help explains itself}}</span>
+      <code>psyche_report</code><code>psyche_schedule</code><code>psyche_event</code><code>psyche_config</code><code>psyche_state_reset</code><code>psyche_help</code>
+    </div>
+    <div class="boundary-note" role="note">
+      <span><b>◉</b>{{本地优先|Local first}}</span>
+      <span><b>▣</b>{{会话文件不上传|Session files stay local}}</span>
+      <span><b>⌁</b>{{合成事件有标记|Synthetic cues are marked}}</span>
+      <span><b>⌘</b>{{科学参数由宿主管理|Scientific parameters stay host-managed}}</span>
+    </div>
+    <article class="persona-card glass">
+      <div class="persona-copy">
+        <div class="eyebrow">{{人格不是标签，而是调节器|Personality is a regulator, not a label}}</div>
+        <h3>{{同一件事，不同的人会用不同方式回应。|The same moment can land differently.}}</h3>
+        <p>{{Big Five 只调节表达与评价的倾向，不替模型决定事实，也不改变宿主的安全边界。你可以从随附人格开始，再用自己的向量微调。|Big Five adjusts expression and appraisal tendencies. It does not decide facts or weaken host safety boundaries. Start with a bundled profile, then tune your own vector.}}</p>
+      </div>
+      <div class="persona-table-wrap">
+        <table class="persona-table">
+          <caption>{{人格维度与可感知影响|Personality dimensions and felt effects}}</caption>
+          <thead><tr><th>{{维度|Trait}}</th><th>{{高分倾向|Higher}}</th><th>{{低分倾向|Lower}}</th><th>{{在对话中的作用|Conversation effect}}</th></tr></thead>
+          <tbody>
+            <tr><th>{{开放性|Openness}}</th><td>{{好奇、联想多|Curious, associative}}</td><td>{{偏好熟悉路径|Familiar paths}}</td><td>{{影响探索与重评|Shapes exploration and reappraisal}}</td></tr>
+            <tr><th>{{尽责性|Conscientiousness}}</th><td>{{计划、跟进|Plans, follows through}}</td><td>{{更随性|More spontaneous}}</td><td>{{影响承诺与日程|Shapes commitments and routines}}</td></tr>
+            <tr><th>{{外向性|Extraversion}}</th><td>{{主动、热络|Initiates, warm}}</td><td>{{安静、克制|Quiet, reserved}}</td><td>{{影响社交表达|Shapes social expression}}</td></tr>
+            <tr><th>{{宜人性|Agreeableness}}</th><td>{{合作、体谅|Cooperative, considerate}}</td><td>{{直接、设界限|Direct, boundary-aware}}</td><td>{{影响冲突与修复|Shapes conflict and repair}}</td></tr>
+            <tr><th>{{神经质|Neuroticism}}</th><td>{{更敏感、更易担忧|More sensitive, vigilant}}</td><td>{{更稳、更易恢复|Steadier, recovers faster}}</td><td>{{影响压力与情绪恢复|Shapes strain and recovery}}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+  </div>
+</section>
 <section id="experience">
   <div class="wrap">
     <h2>{{「你在干嘛呢？」|“What are you up to?”}}</h2>

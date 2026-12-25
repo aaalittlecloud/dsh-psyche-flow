@@ -2,6 +2,8 @@
 
 The DSH adapter is in `index.js`. State transition and relationship logic are in `lib/`. These modules are deterministic for the same state, timestamp, configuration and events.
 
+If you are new to the plugin, start with the [feature map](https://aaalittlecloud.github.io/dsh-psyche-flow/), then use this page for core, injection, memory and host details. The model can follow the same path through the read-only `psyche_help` tool.
+
 ## OpenClaw core alignment
 
 DSH now reuses the OpenClaw-compatible `Core + Bridge`. Each transition calls `advance()` once. The bridge owns appraisal, affect deltas, relationship events, sleep state, schedule activity, allostatic load, PRC/zeitgeber and display-only sleep masking. Renderers consume that snapshot and do not re-step the scientific state.
@@ -53,4 +55,4 @@ Data stays under `$DSH_HOME/dsh-psyche-flow/`. Export before changing versions.
 
 ## Skills
 
-`skills/psyche-flow/SKILL.md` is bundled as a private usage reference. DSH 1.3 does not expose OpenClaw's automatic skill-discovery registry, so installing this plugin does not silently register a native skill. The model can call `psyche_help` for the same rules, and a DSH host or workspace tool may load the file explicitly.
+`skills/psyche-flow/SKILL.md` is bundled as a private usage reference. DSH does not expose OpenClaw's automatic skill-discovery registry, so installing this plugin does not silently register a native skill. The model can call `psyche_help` for the same rules, and a DSH host or workspace tool may load the file explicitly.

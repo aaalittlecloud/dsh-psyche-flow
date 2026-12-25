@@ -4,6 +4,31 @@
 
 The DeepSeek Harness port of PsycheFlow. It maintains persona, the OpenClaw-compatible eight-dimensional Plutchik affect core, two-process sleep pressure, friction, schedules, relationship evolution and local memory for whitelisted sessions, then injects a bounded state snapshot into the next prompt. DSH keeps its host routes and memory features while routing core state through the same single-transition Bridge facade used by OpenClaw.
 
+## Feature map
+
+| Need | PsycheFlow capability | What changes in practice |
+| --- | --- | --- |
+| Every reply feels like a reset | Eight affect dimensions, sleep pressure, friction and time progression | Tone, pacing and initiative stay continuous across context |
+| Relationship changes have no basis | Trust, closeness, strain, attachment orientation and follow-through events | A breach leaves a trace and repair grows through consistent follow-through |
+| Memory is too noisy | Two local memory tiers, scientific retrieval and episodic compression | Only relevant, recent and important fragments return |
+| You need to understand a response | `psyche_report`, trace/replay, the lab and state reset | Each state change can be inspected, compared and replayed |
+| The host needs clear control | Session admission, request injection, async persistence, redacted traces and per-session diagnostics | Boundaries stay explicit and failures are easier to locate |
+| The model needs to learn the plugin | Bundled `SKILL` plus read-only `psyche_help` | The model can query usage, parameter boundaries and safety rules |
+
+### How personality changes expression
+
+The personality vector adjusts expression and appraisal tendencies. It does not decide facts or weaken host safety boundaries. The five dimensions are directional guides.
+
+| Trait | Higher tendency | Lower tendency | Conversation effect |
+| --- | --- | --- | --- |
+| Openness | Exploration and new associations | Familiar paths | Shapes exploration and reappraisal |
+| Conscientiousness | Planning, follow-through | More spontaneous scheduling | Shapes routines and commitments |
+| Extraversion | Initiates and speaks warmly | Quiet and reserved | Shapes social expression |
+| Agreeableness | Cooperative and considerate | Direct and boundary-aware | Shapes conflict and repair |
+| Neuroticism | More alert to strain and risk | Steadier, faster recovery | Shapes tension and recovery |
+
+These are interpretable directional tendencies, not a measurement or diagnosis of a real person.
+
 ## Features
 
 - Pure state core and time progression.
