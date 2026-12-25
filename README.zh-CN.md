@@ -12,12 +12,14 @@
 - 两级本地记忆，支持科学召回评分和情节记忆。
 - 关系表达提示会随信任、亲密度、压力和依恋倾向变化。
 - 日程、随机事件、困倦、会话白名单和 `/psyche` 指令。
-- OpenClaw 能力：统一 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset`，以及 trace/replay、host signals、输出计量、日程 `kind/intensity`、历史 rate intervals、per-session overrides 和 sender admission。
+- OpenClaw 能力：统一 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset` 和只读 `psyche_help`，以及 trace/replay、host signals、输出计量、日程 `kind/intensity`、历史 rate intervals、per-session overrides 和 sender admission。
 - 核心人格支持 OpenClaw 随附的完整人格表和自定义 Big Five 向量。新安装默认使用 OpenClaw 的工作日睡眠、三餐日程和三个默认随机事件。
 - 宿主层已加入合并写入的异步状态持久化、常见 `llm/request` 快照附加、HMAC trace 脱敏和按会话 diagnostics。
 - 模型会在私有快照中看到简短的工具指南，也可以调用只读工具 `psyche_help` 获取完整用法和边界。
 
 会话状态的科学内核只保留 OpenClaw canonical 结构 `core`、`bridge` 和 `lastOutput`，宿主元数据另存于会话状态。旧情绪、能量和自动回写字段已经移除，升级前请导出并重新初始化会话状态。
+
+模型侧配置只允许安全的表达与输入设置。科学动力学、睡眠与摩擦常数、初始睡眠压力和记忆预算仍由宿主管理员设置。定时事件是合成的内部提示，不能当作现实事件的证据。
 
 ## 记忆开关
 

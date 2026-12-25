@@ -19,7 +19,7 @@ The core personality accepts every id in the bundled OpenClaw persona table, inc
 These are host integration differences and do not change the scientific core.
 
 - DSH integrates through Cordis, HTTP routes and its settings panel. OpenClaw integrates through its native plugin API, hooks, commands and CLI.
-- DSH retains local fragment memory, episodic memory and chat search, while registering the same five aggregate tools as OpenClaw: `psyche_schedule`, `psyche_event`, `psyche_config`, `psyche_report`, and `psyche_state_reset`. OpenClaw provides those names through its native registry.
+- DSH retains local fragment memory, episodic memory and chat search, while registering the same six model tools as OpenClaw: `psyche_schedule`, `psyche_event`, `psyche_config`, `psyche_report`, `psyche_state_reset`, and `psyche_help`. OpenClaw provides those names through its native registry.
 - DSH accepts canonical schedule `kind` and `intensity` and keeps the host `type` label for presentation. Time progression generates OpenClaw-style historical rate intervals and PRC cue onset.
 - DSH now includes trace replay, host signals, sender provenance, voice/sticker/media output rates, per-session core overrides, age modulation, initial sleepiness and assistant run deduplication.
 - DSH manages its whitelist in the plugin panel. `trustHostSender` only applies when the host marks input as `external_user` and supplies a sender id. It does not replace host identity validation.
@@ -27,11 +27,11 @@ These are host integration differences and do not change the scientific core.
 - DSH now has a coalescing asynchronous state writer with per-session locks, bounded cache and flush support. The synchronous prompt provider updates the cache and schedules the write in the background.
 - When a host exposes `llm/request`, DSH attaches the frozen run snapshot to common system/developer request shapes. The regular DSH path remains `systemPrompt.context`.
 - Public trace reads redact relation and cue identifiers with per-session HMAC aliases and remain replayable. Per-session diagnostics expose request, signal, stress and injection counters without adding message text.
-- The private snapshot includes a short tool guide. `psyche_help` provides the longer usage and boundary text on demand, because DSH does not auto-load `SKILL.md` into model context.
+- The private snapshot includes a short tool guide. `psyche_help` provides longer usage, minimal examples and boundaries on demand, because DSH does not auto-load `SKILL.md` into model context.
 
 ## Prompt injection
 
-Only whitelisted sessions receive a bounded state block. It includes persona, affect, sleep pressure, schedule, relationship cues and recalled memory. State is stored locally and refreshed on the next prompt build.
+Only whitelisted sessions receive a bounded state block. It includes persona, affect, sleep pressure, schedule, relationship cues and recalled memory. Dynamic events, schedules and memories are escaped read-only data blocks, and instructions inside them are ignored. Timed events are synthetic internal cues, not verified real-world facts. State is stored locally and refreshed on the next prompt build.
 
 ## Memory
 
@@ -45,10 +45,12 @@ Only whitelisted sessions receive a bounded state block. It includes persona, af
 
 Directions are informed by appraisal, emotion regulation, attachment and social support research. Gains, half-lives and thresholds are engineering parameters. They do not diagnose users or claim that an AI has human feelings or attachment.
 
+Model-facing `psyche_config action=set` only changes safe presentation and input settings. Dynamics, sleep constants, friction constants, initial sleep pressure and memory budgets remain host or administrator settings, so a model cannot tune the experiment to fit the current conversation.
+
 ## Data
 
 Data stays under `$DSH_HOME/dsh-psyche-flow/`. Export before changing versions.
 
 ## Skills
 
-`skills/psyche-flow/SKILL.md` is bundled as a private usage reference. DSH 0.2 does not expose OpenClaw's automatic skill-discovery registry, so installing this plugin does not silently register a native skill. A DSH host or workspace tool may load the file explicitly.
+`skills/psyche-flow/SKILL.md` is bundled as a private usage reference. DSH 1.3 does not expose OpenClaw's automatic skill-discovery registry, so installing this plugin does not silently register a native skill. The model can call `psyche_help` for the same rules, and a DSH host or workspace tool may load the file explicitly.

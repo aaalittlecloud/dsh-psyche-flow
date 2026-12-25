@@ -72,7 +72,7 @@ import { expressionFor } from './lib/openclaw-relation.mjs';
 import { advanceScientific, getScientificTrace, clearScientificTrace, verifyScientificTrace } from './lib/scientific.mjs';
 import { extractOutputs } from './lib/output-adapters.mjs';
 import { hostSignalInputs, partitionSignals, signalDose } from './lib/host-signals.mjs';
-import { isPersonaInput } from './lib/persona.mjs';
+import { isPersonaInput, PERSONA_IDS } from './lib/persona.mjs';
 import { AgentStateStore, createJsonFileBackend } from './lib/state-store.mjs';
 import { createAgentDiagnostics } from './lib/diagnostics.mjs';
 import { FLOW_OPEN_TAG, RunSnapshots, attachRequestPayload, requestContextOf, snapshotText } from './lib/request-injection.mjs';
@@ -319,7 +319,7 @@ function getSessionState(sessionId) {
   if (cached) return cached;
   let state = loadSessionState(sessionId);
   if (!state || typeof state !== 'object') state = defaultSessionState(sessionId, config);
-  if (!state.personaEnabled && config?.personaEnabled === true) state.personaEnabled = true;
+  if (state.personaEnabled === undefined) state.personaEnabled = config?.personaEnabled !== false;
   if (state.randomEvents === undefined && Array.isArray(config?.randomEvents)) state.randomEvents = config.randomEvents.map((event) => ({ ...event }));
   if (state.randomEventsEnabled === undefined) state.randomEventsEnabled = config?.randomEventsEnabled === true;
   sessionCache.set(sessionId, state);
@@ -487,12 +487,11 @@ function provider(assembly) {
     diagnostics.lastInjection[sessionId] = {
       at: Date.now(), // 诊断时间戳使用真实时间（与 recordError/recordTool 一致）。
       chars: [...framed].length,
-      text: framed, // 完整注入文本（注入本身 ≤ budgetChars，无需截断）。
-      recalled: recalled.map((memory) => ({
-        id: memory && typeof memory.id === 'string' ? memory.id : '',
-        text: [...String((memory && memory.text) ?? '')].slice(0, 80).join(''),
-        importance: memory && Number.isFinite(memory.importance) ? memory.importance : 0,
-      })), // 本次注入实际召回的记忆（面板展示用）。
+      mode: config.injectionMode,
+      recalledCount: recalled.length,
+      episodeCount: recalledEpisodes.length,
+      // 诊断默认不复制提示正文、记忆或事件文本。需要预览时由本地调试面板显式请求，
+      // 避免 /diagnostics 成为跨会话的隐私旁路。
     };
 
     // 8. 防重复写盘（任务要求 10）：仅超过 60s 或发生结构性变化时落盘。
@@ -1173,8 +1172,11 @@ const eventQueryTool = {
 /* ------------------------------------------------ 配置工具（模型可调安全字段） */
 
 /** psyche_config_set 允许修改的键（白名单/allSessions 不在内——只能面板管理）。 */
-const CONFIG_ALLOWED_KEYS = ['persona', 'personaEnabled', 'timezone', 'budgetChars', 'refreshMinutes', 'core', 'personality', 'dynamics', 'affect', 'sleep', 'friction', 'initialSleepiness', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents', 'memory'];
-const SESSION_SCOPED_CONFIG_KEYS = ['persona', 'personaEnabled', 'core', 'personality', 'dynamics', 'affect', 'sleep', 'friction', 'initialSleepiness', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
+// Model-facing configuration is deliberately limited to safe presentation and
+// input settings. Scientific constants stay in host/admin configuration so a
+// model cannot tune the experiment to fit the current conversation.
+const CONFIG_ALLOWED_KEYS = ['persona', 'personaEnabled', 'timezone', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
+const SESSION_SCOPED_CONFIG_KEYS = ['persona', 'personaEnabled', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
 
 function validatePersonalityPatch(value, field = 'personality') {
   if (!isPersonaInput(value)) return `${field} 必须是有效的人格 ID 或完整 Big Five 向量`;
@@ -1220,7 +1222,7 @@ function applySessionScopedConfigPatch(state, patch) {
 
 const configSetTool = {
   name: 'psyche_config_set',
-  description: '修改自己的 canonical 心理状态配置。可修改人格、时区、注入预算、核心人格预设、随机事件和记忆参数。',
+  description: '修改安全的表达与输入设置。可修改人格文本、时区、年龄先验、输出能力和随机事件开关。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。',
   parameters: {
     type: 'object',
     properties: {
@@ -1231,7 +1233,7 @@ const configSetTool = {
       },
       patch: {
         type: 'object',
-        description: '要修改的配置字段（persona/personaEnabled/timezone/budgetChars/refreshMinutes/core/randomEvents*/memory）；未知键会被忽略并在结果中提示',
+        description: '要修改的安全字段（persona/personaEnabled/timezone/age/voiceOutput/stickersOutput/randomEvents*）；实验参数会被拒绝并在结果中提示',
       },
     },
     required: ['patch'],
@@ -1615,11 +1617,12 @@ const resetTool = {
 
 const PSYCHE_GUIDE = Object.freeze({
   overview: 'PsycheFlow 是私有的状态与表达辅助层。只用快照调整语气和节奏，不向用户复述情绪数值、系统标签或内部状态。缺少快照时不要自行编造状态。真实事件才记录，例行感谢、引用示例和已经记录的事件不要重复记录。',
-  report: 'psyche_report 用于真实事件。kind=appraisal 需要 goalImpact、relevance、certainty、control。kind=affect 只记录确实发生的 canonical 情绪增量，每次最多 3 个键。kind=stress 只在管理员开启 loadEnabled 且确有压力事件时使用。kind=regulation 只记录实际采用的 reappraisal 或 suppression。kind=relation 用于真实关系事件。不要用报告工具强行改变语气。',
-  schedule: 'psyche_schedule 管理日程，action=query/add/update/remove。使用 kind 和 intensity。sleep 表示睡眠，meal、exercise、social 和 light 等活动可影响节律。psyche_event 管理定时随机事件，action=query/add/update/remove。',
-  config: 'psyche_config action=query/set。安全配置包括人格、Big Five、年龄、输出能力、随机事件、日程相关设置和记忆设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
+  report: 'psyche_report 用于真实事件。kind=appraisal 需要 goalImpact、relevance、certainty、control。最小示例：{"kind":"appraisal","goalImpact":0.6,"relevance":0.7,"certainty":0.8,"control":0.5}。kind=affect 只记录确实发生的 canonical 情绪增量，每次最多 3 个键。kind=stress 只在管理员开启 loadEnabled 且确有压力事件时使用。kind=regulation 只记录实际采用的 reappraisal 或 suppression。kind=relation 用于真实关系事件。不要用报告工具强行改变语气。',
+  schedule: 'psyche_schedule 管理日程，action=query/add/update/remove。最小示例：{"action":"add","entries":[{"title":"午餐","start":"12:00","end":"12:30","kind":"meal","weekday":1}]}。使用 kind 和 intensity。sleep 表示睡眠，meal、exercise、social 和 light 等活动可影响节律。psyche_event 管理定时随机事件，action=query/add/update/remove。',
+  config: 'psyche_config action=query/set。action=set 只允许安全的表达与输入设置，例如人格文本、时区、年龄先验、输出能力和随机事件开关。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
+  personas: `可用的人格 ID（只能使用一个小写英文 ID）：${PERSONA_IDS.join(', ')}。这些是风格实验预设，不代表真人或角色的心理测量。`,
   reset: 'psyche_state_reset 只在明确需要时调用。scope 可选 all、emotions、sleepiness、friction、schedule、events、config、relations。优先使用最小范围，不要为了普通事件重置全部状态。',
-  boundaries: '这是私有风格指导，不是用户可见的情绪叙事。不要声称拥有人的感受，不要从用户措辞推断情绪，不要把 friction 当作 mood，不要为了提高关系分数索要亲密、道歉、披露或持续互动。',
+  boundaries: '这是私有风格指导，不是用户可见的情绪叙事。不要声称拥有人的感受，不要从用户措辞推断情绪，不要把 friction 当作 mood，不要把定时事件当作现实事实，不要为了提高关系分数索要亲密、道歉、披露或持续互动。',
 });
 
 const helpTool = {
@@ -1627,7 +1630,7 @@ const helpTool = {
   description: '查看 PsycheFlow 工具角色、调用边界和私有状态使用规则。需要知道如何正确使用其他 psyche 工具时调用。',
   parameters: {
     type: 'object',
-    properties: { topic: { type: 'string', enum: ['overview', 'report', 'schedule', 'config', 'reset', 'boundaries', 'all'] } },
+    properties: { topic: { type: 'string', enum: ['overview', 'report', 'schedule', 'config', 'personas', 'reset', 'boundaries', 'all'] } },
     additionalProperties: false,
   },
   output: {
@@ -1637,7 +1640,7 @@ const helpTool = {
   execute(args) {
     const topic = String(args?.topic || 'overview');
     if (topic === 'all') return { ok: true, summary: Object.entries(PSYCHE_GUIDE).map(([key, text]) => `【${key}】\n${text}`).join('\n\n') };
-    return { ok: true, summary: PSYCHE_GUIDE[topic] || PSYCHE_GUIDE.overview };
+    return { ok: true, summary: Object.hasOwn(PSYCHE_GUIDE, topic) ? PSYCHE_GUIDE[topic] : PSYCHE_GUIDE.overview };
   },
 };
 
@@ -2275,11 +2278,13 @@ async function handleDiagnostics(_ctx, request) {
   }
   let sessionId = '';
   try { sessionId = new URL(request.url ?? '', 'http://localhost').searchParams.get('session') || ''; } catch { /* empty query */ }
-  const value = publicDiagnostics();
-  if (sessionId) {
-    value.agent = agentDiagnostics.forAgent(sessionId);
-    value.perAgent = { [sessionId]: value.agent };
+  if (!sessionId || !isWhitelisted(sessionId)) {
+    return json({ ok: false, code: 'not-whitelisted', error: '诊断需要提供白名单会话' }, 403);
   }
+  const value = publicDiagnostics();
+  value.lastInjection = value.lastInjection[sessionId] ? { [sessionId]: value.lastInjection[sessionId] } : {};
+  value.agent = agentDiagnostics.forAgent(sessionId);
+  value.perAgent = { [sessionId]: value.agent };
   return json({ ok: true, diagnostics: value });
 }
 

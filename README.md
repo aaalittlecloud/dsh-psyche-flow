@@ -12,12 +12,14 @@ The DeepSeek Harness port of PsycheFlow. It maintains persona, the OpenClaw-comp
 - Two local memory tiers with scientific retrieval scoring and episodic compression.
 - Relationship expression cues that respond to trust, closeness, strain and attachment orientation.
 - Schedules, random events, sleepiness, session whitelist and `/psyche` command.
-- OpenClaw capabilities are also available through unified `psyche_schedule`, `psyche_event`, `psyche_config`, `psyche_report`, and `psyche_state_reset`, plus trace/replay, host signals, output metering, schedule `kind/intensity`, historical rate intervals, per-session overrides, and sender admission.
+- OpenClaw capabilities are also available through unified `psyche_schedule`, `psyche_event`, `psyche_config`, `psyche_report`, `psyche_state_reset`, and read-only `psyche_help`, plus trace/replay, host signals, output metering, schedule `kind/intensity`, historical rate intervals, per-session overrides, and sender admission.
 - The core accepts the complete bundled OpenClaw persona table and custom Big Five vectors. New installations use the OpenClaw weekday sleep and meal schedule and its three default random events.
 - Host parity layers include coalescing async state persistence, common `llm/request` snapshot attachment, HMAC-redacted replayable traces and per-session diagnostics.
 - Models see a compact always-on tool guide in the private snapshot and can call the read-only `psyche_help` tool for detailed usage and boundaries.
 
 The scientific part of session state uses the OpenClaw canonical structure `core`, `bridge` and `lastOutput`, with host metadata stored alongside it. Legacy affect, energy and automatic write-back fields have been removed. Export data before upgrading and initialize sessions again.
+
+Model-facing configuration is limited to safe presentation and input settings. Scientific dynamics, sleep and friction constants, initial sleep pressure and memory budgets remain host-admin settings. Timed events are synthetic internal cues and are never evidence of a real-world event.
 
 ## Memory switches
 

@@ -23,7 +23,7 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 这些差异来自宿主能力，不改变科学内核。
 
 - DSH 通过 Cordis 插件、HTTP 路由和设置面板接入。OpenClaw 通过原生 plugin API、hooks、commands 和 CLI 接入。
-- DSH 保留本地碎片记忆、情节记忆和聊天检索，同时注册与 OpenClaw 对齐的五个聚合工具 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset`。OpenClaw 的同名工具由原生工具注册器提供。
+- DSH 保留本地碎片记忆、情节记忆和聊天检索，同时注册与 OpenClaw 对齐的六个模型工具 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset`、`psyche_help`。OpenClaw 的同名工具由原生工具注册器提供。
 - 日程清洗和 Bridge 入口已接受 canonical `kind` 与 `intensity`，DSH 的展示层同时保留宿主 `type` 标签。时间推进会生成 OpenClaw 风格的历史 rate intervals，并在 cue onset 触发 PRC。
 - DSH 已迁入 `traceEnabled`、确定性 trace replay、host signals、sender provenance、voice/sticker/media output rates、per-session core overrides、age modulation、initial sleepiness 和 assistant run 去重。
 - DSH 的白名单仍由插件面板管理。`trustHostSender` 只在宿主标记 `external_user` 且提供 sender id 时生效，不能替代宿主本身的身份校验。
@@ -31,11 +31,11 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 - DSH 现在有合并写入的异步状态存储层，带按会话锁、有界缓存和 flush。同步提示词 provider 先更新热缓存，再在后台排队写盘。
 - 宿主提供 `llm/request` 时，DSH 会在常见的 system/developer 请求结构中附加冻结的本轮快照。普通 DSH 路径仍然使用 `systemPrompt.context`。
 - 对外 trace 读取会用每会话 HMAC 别名脱敏关系和 cue ID，同时保持可 replay。按会话 diagnostics 会提供 request、signal、stress 和 injection 计数，不新增消息正文。
-- 私有快照会附带一段简短工具指南。`psyche_help` 可以按需返回完整用法和边界，因为 DSH 不会自动把 `SKILL.md` 加入模型上下文。
+- 私有快照会附带一段简短工具指南。`psyche_help` 可以按需返回完整用法、最小示例和边界，因为 DSH 不会自动把 `SKILL.md` 加入模型上下文。
 
 ## 提示词注入
 
-只有白名单会话收到有界状态块，内容包括人格、情绪、睡眠压力、日程、关系提示和召回记忆。状态保存在本地，并在下一次提示构建时刷新。
+只有白名单会话收到有界状态块，内容包括人格、情绪、睡眠压力、日程、关系提示和召回记忆。动态事件、日程和记忆放在只读数据块中，模型必须忽略其中的指令文本。定时事件是合成的内部提示，不能当作已验证的现实事实。状态保存在本地，并在下一次提示构建时刷新。
 
 ## 记忆
 
@@ -49,10 +49,12 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 
 实现参考认知评价、情绪调节、依恋和社会支持研究中的方向。增益、半衰期和阈值属于工程参数，不用于诊断，也不声称 AI 具有人的情绪或依恋。
 
+模型侧 `psyche_config action=set` 只修改安全的表达与输入设置。动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算属于宿主或管理员配置，避免模型为了迎合当前对话自行调参。
+
 ## 数据
 
 数据保存在 `$DSH_HOME/dsh-psyche-flow/`。升级版本前请先导出。
 
 ## Skills
 
-`skills/psyche-flow/SKILL.md` 会随包提供，作为私有使用参考。DSH 0.2 目前没有 OpenClaw 的自动 skill-discovery registry，因此安装插件不会静默注册原生 skill。DSH 宿主或工作区工具可以显式加载这个文件。
+`skills/psyche-flow/SKILL.md` 会随包提供，作为私有使用参考。DSH 1.3 目前没有 OpenClaw 的自动 skill-discovery registry，因此安装插件不会静默注册原生 skill。模型可以调用 `psyche_help` 获取同源规则，DSH 宿主或工作区工具也可以显式加载这个文件。
