@@ -34,37 +34,44 @@ const BASIC_LABELS = {
   },
 };
 const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-const FEATURED_GROUPS = {
+const FEATURED_PERSONAS = {
   'zh-CN': [
-    ['basic', ['balanced', 'moderate'], '基础人格', '稳定起点'],
-    ['western', ['hamlet', 'sherlock'], '西方名著', '经典人物'],
-    ['chinese', ['cao_cao', 'wukong'], '中国名著', '熟悉的文学形象'],
-    ['screen', ['gao_qi_qiang', 'zhen_huan'], '现代影视', '影视角色'],
-    ['virtual', ['doraemon', 'pikachu'], '现代虚拟形象', '动画与虚拟角色'],
-    ['ai', ['chatgpt_long', 'deepseek_fish'], 'AI 与网络形象', '当代网络角色'],
+    'balanced', 'batman', 'cao_cao', 'chatgpt_long', 'data', 'deepseek_fish',
+    'doraemon', 'duolingo', 'garfield', 'gojo', 'hamlet', 'li_yun_long',
+    'luo_tianyi', 'mario', 'moderate', 'naruto', 'neo', 'pikachu', 'sherlock',
+    'spider_man', 'sponge_bob', 'superman', 'tony_stark', 'wukong', 'zhen_huan',
   ],
   en: [
-    ['basic', ['balanced', 'moderate'], 'Basic personalities', 'Stable starting points'],
-    ['western', ['hamlet', 'sherlock'], 'Western classics', 'Classic figures'],
-    ['chinese', ['cao_cao', 'wukong'], 'Chinese classics', 'Familiar literary figures'],
-    ['screen', ['spider_man', 'tony_stark'], 'Modern screen', 'Film and television'],
-    ['virtual', ['elsa', 'sponge_bob'], 'Modern virtual icons', 'Animation and virtual characters'],
-    ['popular', ['batman', 'pikachu'], 'Popular icons', 'Widely recognized figures'],
+    'balanced', 'batman', 'cao_cao', 'chatgpt_long', 'data', 'deepseek_fish',
+    'doraemon', 'elsa', 'garfield', 'gojo', 'hamlet', 'mario', 'moderate', 'naruto', 'neo',
+    'pikachu', 'sherlock', 'sponge_bob', 'spider_man', 'superman', 'tony_stark',
+    'walter_white', 'wednesday', 'wukong', 'zelda',
   ],
+};
+const FEATURED_NAMES = {
+  'zh-CN': {
+    balanced: '平衡', moderate: '适中', batman: '蝙蝠侠', cao_cao: '曹操', chatgpt_long: 'ChatGPT 龙娘',
+    data: 'Data', deepseek_fish: '蓝色大肥鱼', doraemon: '哆啦A梦', duolingo: '多邻国 Duo', garfield: '加菲猫',
+    gojo: '五条悟', hamlet: 'Hamlet', li_yun_long: '李云龙', luo_tianyi: '洛天依', mario: '马里奥',
+    naruto: '鸣人', neo: 'Neo', pikachu: '皮卡丘', sherlock: 'Sherlock Holmes', spider_man: '蜘蛛侠',
+    sponge_bob: '海绵宝宝', superman: '超人', tony_stark: '钢铁侠', wukong: '孙悟空', zelda: 'Zelda', zhen_huan: '甄嬛',
+  },
+  en: {
+    balanced: 'Balanced', moderate: 'Moderate', batman: 'Batman', cao_cao: 'Cao Cao', chatgpt_long: 'ChatGPT',
+    data: 'Data', deepseek_fish: 'DeepSeek', doraemon: 'Doraemon', elsa: 'Elsa', garfield: 'Garfield', gojo: 'Satoru Gojo',
+    hamlet: 'Hamlet', mario: 'Mario', naruto: 'Naruto Uzumaki', neo: 'Neo', pikachu: 'Pikachu',
+    sherlock: 'Sherlock Holmes', sponge_bob: 'SpongeBob', spider_man: 'Spider-Man', superman: 'Superman',
+    tony_stark: 'Tony Stark', walter_white: 'Walter White', wednesday: 'Wednesday Addams', wukong: 'Sun Wukong', zelda: 'Zelda',
+  },
 };
 function personaDirectory(lang) {
   const en = lang === 'en';
-  const columns = 4;
-  const rows = FEATURED_GROUPS[lang].map(([key, ids, title, note]) => {
-    const names = [...ids].sort().map(id => {
-      const entry = PERSONAS[id];
-      return key === 'basic' ? (BASIC_LABELS[lang][id] ?? id) : (entry.label ?? id);
-    }).sort((a, b) => a.localeCompare(b, lang, { sensitivity: 'base' }));
-    const cells = [`<th scope="row"><strong>${esc(title)}</strong><small>${esc(note)}</small></th>`, ...names.map(name => `<td>${esc(name)}</td>`)];
-    while (cells.length < columns) cells.push('<td aria-hidden="true"></td>');
-    return `<tr class="persona-category persona-${key}">${cells.join('')}</tr>`;
-  }).join('');
-  return `<section class="persona-directory glass" aria-labelledby="persona-directory-title"><div class="directory-heading"><div><div class="eyebrow">${en ? 'A familiar starting set' : '先从熟悉的角色开始'}</div><h3 id="persona-directory-title">${en ? 'Featured personas.' : '精选人格目录。'}</h3></div><p>${en ? 'This small set shows real names only. The full catalog remains in the reference and bundled skill. Personas provide Big Five direction presets, never persona prompts or character lines.' : '这里先展示一组熟悉的人格名称。完整列表保留在参考文档和随包技能中。人格只提供 Big Five 方向预设，不提供人格提示词或角色台词。'}</p></div><div class="persona-table-scroll"><table class="persona-directory-table"><caption>${en ? 'Featured personalities by type · names only' : '按类型精选人格 · 仅显示名称'}</caption><thead><tr><th scope="col">${en ? 'Type' : '类型'}</th><th scope="col" colspan="3">${en ? 'Persona names' : '人格名称'}</th></tr></thead><tbody>${rows}</tbody></table></div><p class="directory-note">${en ? 'The values behind these names are engineering presets. See the full catalog for every available id and vector.' : '这些名称背后是工程预设。完整人格 ID 和向量请查看全部列表。'}</p><a class="more" href="https://github.com/aaalittlecloud/dsh-psyche-flow/blob/main/docs/REFERENCE{{.zh-CN.md#16-人格|.md#16-personality}}">${en ? 'See the full persona list' : '查看完整人格列表'} ↗</a></section>`;
+  const columns = 5;
+  const names = FEATURED_PERSONAS[lang].map(id => FEATURED_NAMES[lang][id] ?? PERSONAS[id]?.label ?? id)
+    .sort((a, b) => a.localeCompare(b, lang, { sensitivity: 'base' }));
+  const rows = [];
+  for (let i = 0; i < names.length; i += columns) rows.push(`<tr>${names.slice(i, i + columns).map(name => `<td>${esc(name)}</td>`).join('')}</tr>`);
+  return `<section class="persona-directory glass" aria-labelledby="persona-directory-title"><div class="directory-heading"><div><div class="eyebrow">${en ? 'A familiar starting set' : '先从熟悉的人格开始'}</div><h3 id="persona-directory-title">${en ? 'Featured personas.' : '精选人格。'}</h3></div><p>${en ? 'This larger set shows familiar names only. The full catalog remains in the reference and bundled skill. Personas provide Big Five direction presets, never persona prompts or character lines.' : '这里展示一组更丰富的熟悉人格名称。完整列表保留在参考文档和随包技能中。人格只提供 Big Five 方向预设，不提供人格提示词或角色台词。'}</p></div><div class="persona-table-scroll"><table class="persona-directory-table"><caption>${en ? 'Featured personas · names only' : '精选人格 · 仅显示名称'}</caption><tbody>${rows.join('')}</tbody></table></div><p class="directory-note">${en ? 'The values behind these names are engineering presets. See the full catalog for every available id and vector.' : '这些名称背后是工程预设。完整人格 ID 和向量请查看全部列表。'}</p><a class="more" href="https://github.com/aaalittlecloud/dsh-psyche-flow/blob/main/docs/REFERENCE{{.zh-CN.md#16-人格|.md#16-personality}}">${en ? 'See the full persona list' : '查看完整人格列表'} ↗</a></section>`;
 }
 for (const lab of [false]) {
   const dir = lab ? 'website/lab' : 'website';
