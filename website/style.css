@@ -86,8 +86,8 @@ h1,:lang(en) h1{font-size:clamp(46px,9.5vw,70px);margin:18px 0 15px}
 .js [data-reveal].is-visible{opacity:1;transform:translate3d(0,0,0) scale(1)}
 .js .feature-card[data-reveal]{transition-delay:var(--reveal-delay,0ms)}
 .js .feature-card[data-reveal].is-visible:hover{transform:translate3d(0,-4px,0) scale(1)}
-.persona-directory{contain:layout paint;content-visibility:auto;contain-intrinsic-size:1100px;backdrop-filter:none}
-.persona-table-scroll{contain:strict;content-visibility:auto;contain-intrinsic-size:900px;overscroll-behavior:contain}
+.persona-directory{contain:layout paint;backdrop-filter:none}
+.persona-table-scroll{overflow-x:auto;overflow-y:visible;overscroll-behavior:visible}
 @media(prefers-reduced-motion:reduce){.js [data-reveal]{opacity:1;transform:none;transition:none}}
 #experience{position:relative;isolation:isolate;padding:50px 0 0;background:
   radial-gradient(ellipse 41% 44% at 0% 32%,var(--bloom),transparent),
@@ -123,7 +123,7 @@ h1,:lang(en) h1{font-size:clamp(46px,9.5vw,70px);margin:18px 0 15px}
 .persona-card{display:grid;grid-template-columns:minmax(220px,.82fr) minmax(0,1.5fr);gap:clamp(24px,5vw,70px);align-items:center;padding:clamp(24px,4vw,42px);border-radius:30px}
 .persona-copy h3{margin:13px 0 13px;font-size:clamp(24px,3vw,36px);line-height:1.25;letter-spacing:-.03em}
 .persona-copy p{margin:0;font-size:15px;line-height:1.78}
-.persona-table-wrap{overflow:auto;border:1px solid var(--edge);border-radius:18px;background:#ffffff2b}
+.persona-table-wrap{overflow-x:auto;overflow-y:visible;border:1px solid var(--edge);border-radius:18px;background:#ffffff2b}
 .persona-table{width:100%;min-width:610px;border-collapse:collapse;text-align:left;font-size:13px}
 .persona-table caption{padding:13px 15px;border-bottom:1px solid var(--edge);text-align:left;color:var(--sub);font-size:12px;font-weight:650;letter-spacing:.035em}
 .persona-table th,.persona-table td{padding:12px 13px;border-bottom:1px solid var(--edge);vertical-align:top;line-height:1.45}
@@ -134,14 +134,14 @@ h1,:lang(en) h1{font-size:clamp(46px,9.5vw,70px);margin:18px 0 15px}
 .persona-promise{display:flex;align-items:flex-start;gap:14px;padding:18px 20px;border:1px solid var(--edge);border-radius:18px;background:#ffffff2b}
 .persona-promise .feature-icon{flex:none}
 .persona-promise p{margin:0;font-size:14px;line-height:1.7}
-.persona-directory{margin-top:22px;padding:clamp(24px,4vw,42px);border-radius:30px;content-visibility:auto;contain-intrinsic-size:0 3600px}
+.persona-directory{margin-top:22px;padding:clamp(24px,4vw,42px);border-radius:30px}
 .directory-heading{display:grid;grid-template-columns:minmax(0,.8fr) minmax(280px,1.2fr);gap:28px;align-items:end;margin-bottom:22px}
 .directory-heading h3{margin:12px 0 0;font-size:clamp(25px,3vw,38px);line-height:1.2;letter-spacing:-.03em}
 .directory-heading p{margin:0;max-width:42em;font-size:15px;line-height:1.75}
-.persona-table-scroll{overflow:auto;max-height:min(68vh,900px);border:1px solid var(--edge);border-radius:20px;background:#ffffff20;overscroll-behavior:contain}
+.persona-table-scroll{overflow-x:auto;overflow-y:visible;max-height:none;border:1px solid var(--edge);border-radius:20px;background:#ffffff20;overscroll-behavior:visible}
 .persona-directory-table{width:100%;min-width:760px;border-collapse:separate;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums}
 .persona-directory-table caption{padding:14px 16px;text-align:left;color:var(--sub);font-size:12px;border-bottom:1px solid var(--edge)}
-.persona-directory-table thead{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--ground) 82%,transparent);backdrop-filter:blur(16px) saturate(145%)}
+.persona-directory-table thead{background:color-mix(in srgb,var(--ground) 82%,transparent)}
 .persona-directory-table th,.persona-directory-table td{padding:10px 12px;border-bottom:1px solid var(--edge);text-align:left;white-space:nowrap}
 .persona-directory-table thead th{color:var(--sub);font-size:11px;letter-spacing:.06em}
 .persona-directory-table tbody th{font-weight:650;color:var(--ink)}
@@ -163,7 +163,7 @@ h1,:lang(en) h1{font-size:clamp(46px,9.5vw,70px);margin:18px 0 15px}
  .directory-heading{grid-template-columns:1fr;gap:14px}
 }
 @media(max-width:560px){
- #capabilities{padding:60px 0 62px}.feature-grid{grid-template-columns:1fr}.feature-card{min-height:0;padding:22px}.tool-ribbon{justify-content:flex-start}.boundary-note{justify-content:flex-start;gap:10px 16px}.persona-card,.persona-directory{padding:22px;border-radius:24px}.persona-table{min-width:590px}.persona-table-scroll{max-height:65vh}
+ #capabilities{padding:60px 0 62px}.feature-grid{grid-template-columns:1fr}.feature-card{min-height:0;padding:22px}.tool-ribbon{justify-content:flex-start}.boundary-note{justify-content:flex-start;gap:10px 16px}.persona-card,.persona-directory{padding:22px;border-radius:24px}.persona-table{min-width:590px}.persona-table-scroll{overflow-x:auto;overflow-y:visible;max-height:none}
 }
 .glass,.btn,figcaption{box-shadow:inset 0 1px 0 var(--highlight),inset 1px 0 1px #ffffff40,0 6px 24px #222c6812,0 2px 5px #2533640a}
 figcaption{backdrop-filter:none;background:linear-gradient(140deg,#ffffffdf,#ffffff8c)}
