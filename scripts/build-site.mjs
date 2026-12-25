@@ -34,27 +34,37 @@ const BASIC_LABELS = {
   },
 };
 const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const FEATURED_GROUPS = {
+  'zh-CN': [
+    ['basic', ['balanced', 'moderate'], '基础人格', '稳定起点'],
+    ['western', ['hamlet', 'sherlock'], '西方名著', '经典人物'],
+    ['chinese', ['cao_cao', 'wukong'], '中国名著', '熟悉的文学形象'],
+    ['screen', ['gao_qi_qiang', 'zhen_huan'], '现代影视', '影视角色'],
+    ['virtual', ['doraemon', 'pikachu'], '现代虚拟形象', '动画与虚拟角色'],
+    ['ai', ['chatgpt_long', 'deepseek_fish'], 'AI 与网络形象', '当代网络角色'],
+  ],
+  en: [
+    ['basic', ['balanced', 'moderate'], 'Basic personalities', 'Stable starting points'],
+    ['western', ['hamlet', 'sherlock'], 'Western classics', 'Classic figures'],
+    ['chinese', ['cao_cao', 'wukong'], 'Chinese classics', 'Familiar literary figures'],
+    ['screen', ['spider_man', 'tony_stark'], 'Modern screen', 'Film and television'],
+    ['virtual', ['elsa', 'sponge_bob'], 'Modern virtual icons', 'Animation and virtual characters'],
+    ['popular', ['batman', 'pikachu'], 'Popular icons', 'Widely recognized figures'],
+  ],
+};
 function personaDirectory(lang) {
   const en = lang === 'en';
   const columns = 4;
-  const groups = [
-    ['basic', en ? 'Basic personalities' : '基础人格', en ? 'Stable Big Five starting points and adjective presets' : '稳定的 Big Five 起点与形容词预设'],
-    ['character', en ? 'Character personalities' : '角色人格', en ? 'Named creative portraits with illustrative vectors' : '使用真实名称的创作型人格画像，向量仅作方向示意'],
-  ];
-  const rows = groups.map(([key, title, note]) => {
-    const names = PERSONA_GROUPS[key].map(id => {
+  const rows = FEATURED_GROUPS[lang].map(([key, ids, title, note]) => {
+    const names = [...ids].sort().map(id => {
       const entry = PERSONAS[id];
       return key === 'basic' ? (BASIC_LABELS[lang][id] ?? id) : (entry.label ?? id);
-    });
-    const body = [];
-    for (let index = 0; index < names.length; index += columns) {
-      const cells = names.slice(index, index + columns).map(name => `<td>${esc(name)}</td>`);
-      while (cells.length < columns) cells.push('<td aria-hidden="true"></td>');
-      body.push(`<tr class="persona-row persona-${key}">${cells.join('')}</tr>`);
-    }
-    return `<tr class="persona-group"><th colspan="${columns}">${esc(title)}<small>${esc(note)}</small></th></tr>${body.join('')}`;
+    }).sort((a, b) => a.localeCompare(b, lang, { sensitivity: 'base' }));
+    const cells = [`<th scope="row"><strong>${esc(title)}</strong><small>${esc(note)}</small></th>`, ...names.map(name => `<td>${esc(name)}</td>`)];
+    while (cells.length < columns) cells.push('<td aria-hidden="true"></td>');
+    return `<tr class="persona-category persona-${key}">${cells.join('')}</tr>`;
   }).join('');
-  return `<section class="persona-directory glass" aria-labelledby="persona-directory-title"><div class="directory-heading"><div><div class="eyebrow">${en ? 'One table, every personality' : '一张表，完整人格目录'}</div><h3 id="persona-directory-title">${en ? 'Complete persona directory.' : '完整人格目录。'}</h3></div><p>${en ? 'The table shows real character names only. Configuration keeps the lowercase English ids in the reference and skill docs. Personas provide Big Five direction presets, never persona prompts or character lines.' : '表格只展示人格名称。配置中的英文小写 ID 保留在参考文档和随包技能中。人格只提供 Big Five 方向预设，不提供人格提示词或角色台词。'}</p></div><div class="persona-table-scroll"><table class="persona-directory-table"><caption>${en ? 'Basic and character personalities · names only' : '基础人格与角色人格 · 仅显示名称'}</caption><thead><tr><th scope="col" colspan="${columns}">${en ? 'Persona names' : '人格名称'}</th></tr></thead><tbody>${rows}</tbody></table></div><p class="directory-note">${en ? 'These names are creative engineering presets. They adjust expression and appraisal tendencies, never facts, permissions or a real person’s psychology.' : '这些名称对应创作型工程预设，只调节表达和评价倾向，不改变事实与权限，也不用于判断真人心理。'}</p></section>`;
+  return `<section class="persona-directory glass" aria-labelledby="persona-directory-title"><div class="directory-heading"><div><div class="eyebrow">${en ? 'A familiar starting set' : '先从熟悉的角色开始'}</div><h3 id="persona-directory-title">${en ? 'Featured personas.' : '精选人格目录。'}</h3></div><p>${en ? 'This small set shows real names only. The full catalog remains in the reference and bundled skill. Personas provide Big Five direction presets, never persona prompts or character lines.' : '这里先展示一组熟悉的人格名称。完整列表保留在参考文档和随包技能中。人格只提供 Big Five 方向预设，不提供人格提示词或角色台词。'}</p></div><div class="persona-table-scroll"><table class="persona-directory-table"><caption>${en ? 'Featured personalities by type · names only' : '按类型精选人格 · 仅显示名称'}</caption><thead><tr><th scope="col">${en ? 'Type' : '类型'}</th><th scope="col" colspan="3">${en ? 'Persona names' : '人格名称'}</th></tr></thead><tbody>${rows}</tbody></table></div><p class="directory-note">${en ? 'The values behind these names are engineering presets. See the full catalog for every available id and vector.' : '这些名称背后是工程预设。完整人格 ID 和向量请查看全部列表。'}</p><a class="more" href="https://github.com/aaalittlecloud/dsh-psyche-flow/blob/main/docs/REFERENCE{{.zh-CN.md#16-人格|.md#16-personality}}">${en ? 'See the full persona list' : '查看完整人格列表'} ↗</a></section>`;
 }
 for (const lab of [false]) {
   const dir = lab ? 'website/lab' : 'website';
