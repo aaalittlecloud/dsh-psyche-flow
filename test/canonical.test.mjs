@@ -15,6 +15,38 @@ test('renderInjection treats dynamic text as escaped data and uses qualitative m
   assert.match(text, /&lt;persona&gt;/);
   assert.doesNotMatch(text, /\d+%/);
 });
+test('modality hints are explicit only when the host capability is enabled', () => {
+  const state = defaultSessionState('modality');
+  const off = sanitizeConfig({ budgetChars: 2400, voiceOutput: false, stickersOutput: false });
+  advanceScientific(state, off, [], 1700000000000);
+  const plain = renderInjection(state, off, [], null, [], 1700000000000, off.timezone, [], '', [], []);
+  assert.doesNotMatch(plain, /语音|表情包/);
+  const on = sanitizeConfig({ budgetChars: 2400, voiceOutput: true, stickersOutput: true, age: 22 });
+  const rich = renderInjection(state, on, [], null, [], 1700000000000, on.timezone, [], '', [], []);
+  assert.match(rich, /语音发送动作/);
+  assert.match(rich, /表情包/);
+});
+test('an unscheduled session does not accumulate quiet-rest drift', () => {
+  const config = sanitizeConfig({ scheduleItems: [] });
+  const state = defaultSessionState('drift');
+  const start = 1700000000000;
+  advanceScientific(state, config, [], start);
+  const before = state.core.drift;
+  advanceScientific(state, config, [], start + 6 * 60 * 60 * 1000);
+  assert.equal(state.core.drift, before);
+});
+test('sleepChatGuard adds a schedule-boundary prompt only during sleep', () => {
+  const now = Date.UTC(2026, 11, 21, 23, 30);
+  const sleep = { id: 'sleep', title: 'Sleep', start: '23:00', end: '06:00', weekday: 1, kind: 'sleep' };
+  const config = sanitizeConfig({ sleepChatGuard: true, timezone: 'UTC', budgetChars: 2400 });
+  const state = defaultSessionState('sleep-guard');
+  advanceScientific(state, config, [], now);
+  const text = renderInjection(state, config, [sleep], null, [], now, 'UTC', [], '', [], []);
+  assert.match(text, /睡眠时间：不要回复普通闲聊/);
+  const off = sanitizeConfig({ sleepChatGuard: false, timezone: 'UTC', budgetChars: 2400 });
+  const offText = renderInjection(state, off, [sleep], null, [], now, 'UTC', [], '', [], []);
+  assert.doesNotMatch(offText, /睡眠时间：不要回复普通闲聊/);
+});
 test('OpenClaw defaults include the canonical schedule and random event fields', () => {
   const config = sanitizeConfig({});
   assert.equal(config.randomEvents[0].durationMinutes, 1440);

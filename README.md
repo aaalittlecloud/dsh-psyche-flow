@@ -42,6 +42,7 @@ Persona presets provide directional values only. They do not provide persona pro
 - OpenClaw capabilities are also available through unified `psyche_schedule`, `psyche_event`, `psyche_config`, `psyche_report`, `psyche_state_reset`, and read-only `psyche_help`, plus trace/replay, host signals, output metering, schedule `kind/intensity`, historical rate intervals, per-session overrides, and sender admission.
 - The core accepts the complete bundled OpenClaw persona table and custom Big Five vectors. New installations use the OpenClaw weekday sleep and meal schedule and its three default random events.
 - Host parity layers include coalescing async state persistence, common `llm/request` snapshot attachment, HMAC-redacted replayable traces and per-session diagnostics.
+- Voice and sticker output are host capabilities, disabled by default. When enabled, the prompt gives qualitative suggestions but DSH does not send either modality itself. `sleepChatGuard` is an optional prompt switch that discourages ordinary casual chat during an explicit `sleep` schedule slot while preserving urgent and explicitly requested tasks.
 - Models see a compact always-on tool guide in the private snapshot and can call the read-only `psyche_help` tool for detailed usage and boundaries.
 
 The scientific part of session state uses the OpenClaw canonical structure `core`, `bridge` and `lastOutput`, with host metadata stored alongside it. Legacy affect, energy and automatic write-back fields have been removed. Export data before upgrading and initialize sessions again.

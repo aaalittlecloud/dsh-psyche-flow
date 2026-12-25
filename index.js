@@ -1175,7 +1175,7 @@ const eventQueryTool = {
 // Model-facing configuration is deliberately limited to safe presentation and
 // input settings. Scientific constants stay in host/admin configuration so a
 // model cannot tune the experiment to fit the current conversation.
-const CONFIG_ALLOWED_KEYS = ['persona', 'personaEnabled', 'timezone', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
+const CONFIG_ALLOWED_KEYS = ['persona', 'personaEnabled', 'timezone', 'age', 'voiceOutput', 'stickersOutput', 'sleepChatGuard', 'randomEventsEnabled', 'randomEvents'];
 const SESSION_SCOPED_CONFIG_KEYS = ['persona', 'personaEnabled', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
 
 function validatePersonalityPatch(value, field = 'personality') {
@@ -1222,7 +1222,7 @@ function applySessionScopedConfigPatch(state, patch) {
 
 const configSetTool = {
   name: 'psyche_config_set',
-  description: '修改安全的表达与输入设置。可修改人格文本、时区、年龄先验、输出能力和随机事件开关。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。',
+  description: '修改安全的表达与输入设置。可修改人格文本、时区、年龄先验、语音/表情能力、睡眠时段闲聊提示和随机事件开关。睡眠时段闲聊提示只在明确的 sleep 日程内生效。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。',
   parameters: {
     type: 'object',
     properties: {
@@ -1233,7 +1233,7 @@ const configSetTool = {
       },
       patch: {
         type: 'object',
-        description: '要修改的安全字段（persona/personaEnabled/timezone/age/voiceOutput/stickersOutput/randomEvents*）；实验参数会被拒绝并在结果中提示',
+        description: '要修改的安全字段（persona/personaEnabled/timezone/age/voiceOutput/stickersOutput/sleepChatGuard/randomEvents*）；实验参数会被拒绝并在结果中提示',
       },
     },
     required: ['patch'],
@@ -1359,6 +1359,7 @@ const configQueryTool = {
         `核心人格：${coreLabel}`,
 
         `随机事件：${config.randomEventsEnabled === true ? '开启' : '关闭'}，共 ${Array.isArray(config.randomEvents) ? config.randomEvents.length : 0} 个`,
+        `睡眠时段闲聊提示：${config.sleepChatGuard === true ? '开启' : '关闭'}`,
         `记忆：${config.memory && config.memory.enabled === true ? '开启' : '关闭'}，半衰期 ${config.memory ? config.memory.halfLifeDays : '—'} 天，最多召回 ${config.memory ? config.memory.maxRecall : '—'} 条`,
       ];
       const whitelistCount = Array.isArray(config.whitelist) ? config.whitelist.length : 0;
@@ -1619,7 +1620,7 @@ const PSYCHE_GUIDE = Object.freeze({
   overview: 'PsycheFlow 是私有的状态与表达辅助层。只用快照调整语气和节奏，不向用户复述情绪数值、系统标签或内部状态。缺少快照时不要自行编造状态。真实事件才记录，例行感谢、引用示例和已经记录的事件不要重复记录。',
   report: 'psyche_report 用于真实事件。kind=appraisal 需要 goalImpact、relevance、certainty、control。最小示例：{"kind":"appraisal","goalImpact":0.6,"relevance":0.7,"certainty":0.8,"control":0.5}。kind=affect 只记录确实发生的 canonical 情绪增量，每次最多 3 个键。kind=stress 只在管理员开启 loadEnabled 且确有压力事件时使用。kind=regulation 只记录实际采用的 reappraisal 或 suppression。kind=relation 用于真实关系事件。不要用报告工具强行改变语气。',
   schedule: 'psyche_schedule 管理日程，action=query/add/update/remove。最小示例：{"action":"add","entries":[{"title":"午餐","start":"12:00","end":"12:30","kind":"meal","weekday":1}]}。使用 kind 和 intensity。sleep 表示睡眠，meal、exercise、social 和 light 等活动可影响节律。psyche_event 管理定时随机事件，action=query/add/update/remove。',
-  config: 'psyche_config action=query/set。action=set 只允许安全的表达与输入设置，例如人格文本、时区、年龄先验、输出能力和随机事件开关。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
+  config: 'psyche_config action=query/set。action=set 只允许安全的表达与输入设置，例如人格文本、时区、年龄先验、输出能力、睡眠时段闲聊提示和随机事件开关。sleepChatGuard 只在明确的 sleep 日程内提示不要回复普通闲聊。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
   personas: `可用的人格 ID（只能使用一个小写英文 ID）：${PERSONA_IDS.join(', ')}。这些是风格实验预设，不代表真人或角色的心理测量。`,
   reset: 'psyche_state_reset 只在明确需要时调用。scope 可选 all、emotions、sleepiness、friction、schedule、events、config、relations。优先使用最小范围，不要为了普通事件重置全部状态。',
   boundaries: '这是私有风格指导，不是用户可见的情绪叙事。不要声称拥有人的感受，不要从用户措辞推断情绪，不要把 friction 当作 mood，不要把定时事件当作现实事实，不要为了提高关系分数索要亲密、道歉、披露或持续互动。',
