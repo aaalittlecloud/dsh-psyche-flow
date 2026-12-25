@@ -19,6 +19,7 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 升级时不会迁移旧情绪分布或旧事件字段。请导出数据后重新初始化会话。随机事件直接使用 `emotionDelta`。
 
 核心人格现在接受 OpenClaw 随附人格表中的全部 ID，包括文学人物和 AI 角色预设，也接受完整的自定义 Big Five 向量。配置清洗遇到未知 ID 时会回退到 `moderate`。默认日程包含工作日睡眠和三餐时间窗，默认随机事件是采用 OpenClaw 参数的 `good-sleep`、`nightmare` 和 `small-joy`。
+随附人格只提供 Big Five 数值方向预设，不包含人格提示词、角色指令或角色台词。
 
 ## 与 OpenClaw 仍然不同的部分
 

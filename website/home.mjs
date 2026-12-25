@@ -2,6 +2,7 @@ import { initOrb } from './orb.mjs';
 
 const $ = selector => document.querySelector(selector);
 const en = document.documentElement.lang === 'en';
+document.documentElement.classList.add('js');
 function legacyLinks() {
   if (['#replay','#research'].includes(location.hash)) {
     location.replace($('[data-lab]').getAttribute('href')+location.hash);
@@ -40,4 +41,25 @@ scene.addEventListener('click', () => {
 });
 
 initOrb();
+
+const revealNodes = [
+  ...document.querySelectorAll('#capabilities, #experience, #start, .feature-card, .tool-ribbon, .persona-card, .persona-directory'),
+];
+revealNodes.forEach((node, index) => {
+  node.dataset.reveal = '';
+  if (node.classList.contains('feature-card')) node.style.setProperty('--reveal-delay', `${Math.min(index * 34, 220)}ms`);
+});
+const showAll = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (showAll || !('IntersectionObserver' in window)) {
+  revealNodes.forEach(node => node.classList.add('is-visible'));
+} else {
+  const revealObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add('is-visible');
+      revealObserver.unobserve(entry.target);
+    }
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+  revealNodes.forEach(node => revealObserver.observe(node));
+}
 

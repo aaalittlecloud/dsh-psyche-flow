@@ -24,6 +24,7 @@ Batch independent updates in one reply. Do not report routine thanks, quoted exa
 - Do not infer a mood from the user's wording.
 - Do not treat friction as a mood.
 - Use a custom persona only when all five Big Five dimensions are supplied. Persona labels do not create scientific values.
+- Bundled personas provide Big Five direction presets only. They do not provide persona prompts, role instructions or character lines.
 - Report stress only for a real stressor when the administrator enabled stress tracking.
 - Treat a missing snapshot as missing data and do not invent one.
 

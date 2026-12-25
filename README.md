@@ -29,6 +29,8 @@ The personality vector adjusts expression and appraisal tendencies. It does not 
 
 These are interpretable directional tendencies, not a measurement or diagnosis of a real person.
 
+Persona presets provide directional values only. They do not provide persona prompts or character lines. If role-play is needed, the host should provide a separate explicit system prompt.
+
 ## Features
 
 - Pure state core and time progression.
