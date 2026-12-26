@@ -87,6 +87,8 @@ export const inject = ['connection', 'systemPrompt', 'tools', 'sessions', 'sessi
 const BASE = '/api/local/dsh-psyche-flow';
 /** provider 防重复写盘的最小间隔（毫秒）。 */
 const PERSIST_MIN_INTERVAL_MS = 60_000;
+/** 卸载插件时给后台状态写入的最大等待时间。 */
+const SHUTDOWN_FLUSH_MS = 8_000;
 /** 最近用户消息最多向前扫描的事件条数。 */
 const SCAN_MAX_EVENTS = 40;
 /** 日程工具单次调用最多处理的条目数。 */
@@ -2766,6 +2768,21 @@ function mount(ctx) {
   });
   toolSessionId = '';
   toolCtx = ctx;
+  try {
+    ctx.effect(
+      () => () => {
+        try {
+          const pending = stateStore?.flushAll(SHUTDOWN_FLUSH_MS);
+          if (pending && typeof pending.catch === 'function') pending.catch((error) => recordError(`卸载时状态 flush 失败：${errorMessage(error)}`));
+        } catch (error) {
+          recordError(`卸载时状态 flush 失败：${errorMessage(error)}`);
+        }
+      },
+      `${name}: state shutdown flush`,
+    );
+  } catch (error) {
+    recordMountFailure('state shutdown flush', error);
+  }
   // 会话级设置（SESSION-SCOPED）：补种依赖 config 模板，挂载时清缓存，
   // 让所有会话状态在下次访问时按当前模板重新加载/补种（磁盘为准）。
   sessionCache.clear();
