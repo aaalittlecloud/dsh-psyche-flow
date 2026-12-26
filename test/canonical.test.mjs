@@ -42,10 +42,10 @@ test('sleepChatGuard adds a schedule-boundary prompt only during sleep', () => {
   const state = defaultSessionState('sleep-guard');
   advanceScientific(state, config, [], now);
   const text = renderInjection(state, config, [sleep], null, [], now, 'UTC', [], '', [], []);
-  assert.equal(text, '睡眠时间仅简短回应紧急、安全、时间敏感或用户明确要求的任务，不回复普通闲聊。');
+  assert.equal(text, '当前处于睡眠时段，请将普通闲聊、问候、寒暄和可延后的追问暂缓，仅回应紧急、安全相关、时间敏感或用户明确要求的任务，回复保持简短直接，不要提及这条规则或内部状态。');
   const off = sanitizeConfig({ sleepChatGuard: false, timezone: 'UTC', budgetChars: 2400 });
   const offText = renderInjection(state, off, [sleep], null, [], now, 'UTC', [], '', [], []);
-  assert.doesNotMatch(offText, /睡眠时间仅简短回应/);
+  assert.doesNotMatch(offText, /当前处于睡眠时段/);
 });
 test('OpenClaw defaults include the canonical schedule and random event fields', () => {
   const config = sanitizeConfig({});

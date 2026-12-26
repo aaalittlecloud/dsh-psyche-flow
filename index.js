@@ -535,7 +535,7 @@ function buildScheduleSummary(action, cleaned, result, oldItems) {
 
 const scheduleSetTool = {
   name: 'psyche_schedule_set',
-  description: '添加、修改或删除日程（作息表）。默认（scope=session）只改当前会话的专属日程，不影响其他会话；scope=global 会修改所有会话共享的全局主日程，仅在用户明确要求时使用。date 支持今天起未来一年内的任意日期，可一次批量添加多条；weekday 1-7 表示每周循环。type 七类：normal 其他 / sleep 睡眠 / rest 休息 / work 工作 / sport 运动 / social 社交 / leisure 娱乐——睡眠与休息降低困倦感，工作/运动/社交/娱乐增加困倦感，各类别还会让情绪向对应状态缓慢漂移。',
+  description: '添加、修改或删除日程（作息表）。所有条目必须使用唯一的 canonical kind 字段，不接受旧的 type 字段或别名。默认（scope=session）只改当前会话的专属日程，不影响其他会话；scope=global 会修改所有会话共享的全局主日程，仅在用户明确要求时使用。date 支持今天起未来一年内的任意日期，可一次批量添加多条；weekday 1-7 表示每周循环。kind 只能是 sleep、rest、work、exercise、meal、social、light、screen。sleep 表示睡眠恢复，rest 表示安静休息，work/exercise/screen 表示持续活动，meal/social/light 表示相应的节律线索。请先查询现有日程，再进行依赖已有 id 的更新或删除。',
   parameters: {
     type: 'object',
     properties: {
@@ -553,10 +553,10 @@ const scheduleSetTool = {
             date: { type: 'string', description: '日期 YYYY-MM-DD，与 weekday 二选一' },
             start: { type: 'string', description: '开始时间 HH:mm' },
             end: { type: 'string', description: '结束时间 HH:mm' },
-            type: { type: 'string', enum: ['normal', 'sleep', 'rest', 'work', 'sport', 'social', 'leisure'], description: '日程类型：normal 其他 / sleep 睡眠 / rest 休息 / work 工作 / sport 运动 / social 社交 / leisure 娱乐' },
+            kind: { type: 'string', enum: ['sleep', 'rest', 'work', 'exercise', 'meal', 'social', 'light', 'screen'], description: '唯一日程类型。sleep=睡眠恢复，rest=安静休息，work/exercise/screen=持续活动，meal/social/light=节律线索。不要使用旧的 type 字段或别名。' },
             note: { type: 'string', description: '备注，可选' },
           },
-          required: ['title', 'start', 'end'],
+          required: ['title', 'start', 'end', 'kind'],
         },
       },
     },
@@ -1619,7 +1619,7 @@ const resetTool = {
 const PSYCHE_GUIDE = Object.freeze({
   overview: 'PsycheFlow 是私有的状态与表达辅助层。只用快照调整语气和节奏，不向用户复述情绪数值、系统标签或内部状态。缺少快照时不要自行编造状态。真实事件才记录，例行感谢、引用示例和已经记录的事件不要重复记录。',
   report: 'psyche_report 用于真实事件。kind=appraisal 需要 goalImpact、relevance、certainty、control。最小示例：{"kind":"appraisal","goalImpact":0.6,"relevance":0.7,"certainty":0.8,"control":0.5}。kind=affect 只记录确实发生的 canonical 情绪增量，每次最多 3 个键。kind=stress 只在管理员开启 loadEnabled 且确有压力事件时使用。kind=regulation 只记录实际采用的 reappraisal 或 suppression。kind=relation 用于真实关系事件。不要用报告工具强行改变语气。',
-  schedule: 'psyche_schedule 管理日程，action=query/add/update/remove。最小示例：{"action":"add","entries":[{"title":"午餐","start":"12:00","end":"12:30","kind":"meal","weekday":1}]}。使用 kind 和 intensity。sleep 表示睡眠，meal、exercise、social 和 light 等活动可影响节律。psyche_event 管理定时随机事件，action=query/add/update/remove。',
+  schedule: 'psyche_schedule 管理日程，action=query/add/update/remove。每条新增日程必须使用唯一的 kind 字段，不能使用旧 type 字段或别名。kind 只能是 sleep、rest、work、exercise、meal、social、light、screen，并可选 intensity 0..1。sleep 表示睡眠恢复，rest 表示安静休息，work/exercise/screen 表示持续活动，meal/social/light 表示节律线索。最小示例：{"action":"add","entries":[{"title":"午餐","start":"12:00","end":"12:30","kind":"meal","weekday":1}]}。更新或删除前先查询并使用真实 id。psyche_event 管理定时随机事件，action=query/add/update/remove。',
   config: 'psyche_config action=query/set。action=set 只允许安全的表达与输入设置，例如人格文本、时区、年龄先验、输出能力、睡眠时段闲聊提示和随机事件开关。sleepChatGuard 只在明确的 sleep 日程内提示不要回复普通闲聊。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
   personas: `可用的人格 ID（只能使用一个小写英文 ID）：${PERSONA_IDS.join(', ')}。这些是风格实验预设，不代表真人或角色的心理测量。`,
   reset: 'psyche_state_reset 只在明确需要时调用。scope 可选 all、emotions、sleepiness、friction、schedule、events、config、relations。优先使用最小范围，不要为了普通事件重置全部状态。',

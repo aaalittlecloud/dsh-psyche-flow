@@ -190,9 +190,9 @@ window.__ModuleLoader__.load({
      * the remainder baseline and never decays). */
     const DEFAULT_HALF_LIFE = { surprise: 1, anger: 2, fear: 3, disgust: 4, contempt: 5, joy: 6, sadness: 8 }
 
-    /** Activity types edited in the sleepiness card (positive = sleepier). */
-    const ACT_RATE_IDS = ['sleep', 'rest', 'work', 'sport', 'social', 'leisure', 'normal']
-    const ACT_RATE_FALLBACK = { sleep: -12, rest: -6, work: 6, sport: 8, social: 3, leisure: 2, normal: 0 }
+    /** Canonical schedule kinds edited in the sleepiness card (positive = sleepier). */
+    const ACT_RATE_IDS = ['sleep', 'rest', 'work', 'exercise', 'meal', 'social', 'light', 'screen']
+    const ACT_RATE_FALLBACK = { sleep: -12, rest: -6, work: 6, exercise: 8, meal: 1, social: 3, light: 0, screen: 2 }
 
     function toActRateForm(rawList) {
       const list = Array.isArray(rawList) ? rawList : []
@@ -646,7 +646,7 @@ window.__ModuleLoader__.load({
             title: '5. Sleepiness',
             lines: [
               'Sleepiness is a single value: 0 = wide awake, 100 = exhausted; the default is 0.',
-              'It only grows: slowly every idle hour, more with replies, and even more during work/sport; only sleep/rest schedule entries reduce it.',
+              'It only grows: slowly every idle hour, more with replies, and more during work, exercise or screen activity; only sleep and rest schedule kinds reduce it.',
               'Each activity\'s rate can be tuned in the sleepiness settings (positive = sleepier, negative = recovery).',
               'Soft guidance has 10 tiers, one per 10 points (0-9 full of energy … 90+ barely keeping your eyes open): the sleepier it gets, the shorter the replies.',
             ],
@@ -657,7 +657,7 @@ window.__ModuleLoader__.load({
               'The schedule has a "master" part (shared globally, identical for every session) and "exclusive" entries (only for the current session, marked with an "Exclusive" badge in the panel).',
               '"Schedule" is read-only; the "Now" row at the top follows the clock and the ongoing item is highlighted.',
               'To change it, just tell the AI, e.g. "add gym to every Monday, Wednesday and Friday at 20:00"; it batch-writes exclusive entries via its tools and supports any date within the next year plus weekly repeats.',
-              'Each entry has a type (sleep, rest, work, sport, social, leisure, other) which shapes sleepiness and emotions during that time: sport → more tired but happier; work → calm drops; sleep/rest → recovery back to calm.',
+              'Each entry has one kind: sleep, rest, work, exercise, meal, social, light or screen; the kind shapes sleepiness, circadian cues and mood drift during that interval.',
               'The AI can also change settings for you: say in a whitelisted chat "turn off emotion updates" or "change my persona to …" and it will use psyche_config_set (the whitelist itself can only be changed in this panel). It can also search this chat\'s history for you (e.g. "what did I say earlier about …?").',
             ],
           },
@@ -1097,9 +1097,9 @@ window.__ModuleLoader__.load({
       const copy = t()
       const item = props.item
       const active = props.active === true
-      const typeNames = props.typeNames !== null && typeof props.typeNames === 'object' ? props.typeNames : {}
-      const typeName = typeof item.type === 'string' ? typeNames[item.type] : ''
-      const tag = typeof typeName === 'string' && typeName !== '' && item.type !== 'normal' ? h('span', { className: 'pf-cfg__tag' }, typeName) : null
+      const kindNames = props.kindNames !== null && typeof props.kindNames === 'object' ? props.kindNames : {}
+      const kindName = typeof item.kind === 'string' ? kindNames[item.kind] : ''
+      const tag = typeof kindName === 'string' && kindName !== '' ? h('span', { className: 'pf-cfg__tag' }, kindName) : null
       return h('div', { className: 'pf-tl__row' + (active ? ' is-active' : '') },
         h('div', { className: 'pf-tl__time' }, `${item.start}–${item.end}`),
         h('div', { className: 'pf-tl__content' },
@@ -1877,9 +1877,9 @@ window.__ModuleLoader__.load({
           ? copy.moodUpdate(copy.moodUpdateNone, '')
           : copy.moodUpdate(relativeTime(moodUpdateAt, copy), typeof moodUpdateInfo.reason === 'string' ? moodUpdateInfo.reason : '')
             const todayItems = today !== null && Array.isArray(today.items) ? today.items : []
-      // {id:name} for schedule-type tags: host config only (the host always
+      // {id:name} for schedule-kind tags: host config only (the host always
       // ships localized names, so no client-side fallback is needed).
-      const scheduleTypeNames = {}
+      const scheduleKindNames = {}
       const hasNow = now !== null && typeof now.hhmm === 'string' && now.hhmm !== ''
       const activeItem = now !== null && now.active !== null && typeof now.active === 'object' ? now.active : null
       const isActiveItem = (item) => {
@@ -2052,7 +2052,7 @@ window.__ModuleLoader__.load({
             : h('div', { className: 'pf-tl' },
                 timelineRows.map((row, index) => row.kind === 'marker'
                   ? h(TimelineMarkerRow, { key: 'now-marker', now })
-                  : h(TimelineItemRow, { key: row.item.id ?? index, item: row.item, active: row.active === true, typeNames: scheduleTypeNames }),
+                  : h(TimelineItemRow, { key: row.item.id ?? index, item: row.item, active: row.active === true, kindNames: scheduleKindNames }),
                 ),
               ),
           h('p', { className: 'pf-cfg__hint' }, copy.scheduleHint),
