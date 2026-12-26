@@ -138,6 +138,13 @@ const messages = {
   deferential: ['恭敬', 'Deferential'],
   transactional: ['事务性', 'Transactional'],
   pulseSummary: ['情绪脉冲 {applied} 个 · 忽略 {ignored} 个', 'Emotion impulses {applied} · ignored {ignored}'],
+  studyProtocol: ['同一关系对象、事件顺序和时钟，只改变第 12–16 天的后续行为。修复组持续履约，普通组保持普通接触。每个数值来自内核确定性转移，不是人工调节。', 'Same partner, event order and clock. Only days 12–16 differ. The repair arm follows through, while the ordinary arm stays in routine contact. Every value comes from the deterministic core transition, with no manual tuning.'],
+  studyBoundary: ['这是工程模拟，不是人类心理或聊天自然度实验。它只说明在这组预设事件下，关系状态的差值。', 'This is an engineering simulation, not a human-psychology or conversational-naturalness study. It only describes state differences under this scripted event sequence.'],
+  ordinary: ['普通接触', 'Ordinary contact'],
+  metric: ['指标', 'Metric'],
+  endpoint: ['第 60 天', 'Day 60'],
+  difference: ['差值', 'Difference'],
+  endpointNote: ['第 60 天，连续履约相对普通接触的差值为信任 {trust}、亲密度 {closeness}、紧张度 {strain}。', 'At day 60, follow-through minus ordinary contact is trust {trust}, closeness {closeness}, and strain {strain}.'],
 };
 
 export function messagesFor(lang) {
@@ -150,4 +157,5 @@ export function messagesFor(lang) {
   }
   return result;
 }
+
 
