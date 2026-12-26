@@ -4,6 +4,7 @@ import { defaultSessionState, sanitizeConfig, sanitizeScheduleDoc, sanitizeSessi
 import { __test as indexTest } from '../index.js';
 import { buildInjection, renderInjection } from '../lib/budget.mjs';
 import { advanceScientific } from '../lib/scientific.mjs';
+import { coreConfigFor, initialState } from '../lib/openclaw-core.mjs';
 import { CHARACTER_PROMPT_IDS, characterPromptFor, isCharacterPersonaId } from '../lib/character-prompts.mjs';
 import { PERSONA_GROUPS } from '../lib/persona.mjs';
 test('canonical state excludes removed legacy fields', () => { const state = sanitizeSessionState({ sessionId: 'x', emotions: { calm: 1 }, sleepiness: 80, coreState: {} }); assert.equal('emotions' in state, false); assert.equal('sleepiness' in state, false); assert.equal('coreState' in state, false); assert.equal('bridgeRuntime' in state, false); });
@@ -131,6 +132,14 @@ test('partial core overrides retain sibling fields like OpenClaw agent resolutio
   assert.equal(resolved.core.dynamics.joy.baseline, 0.4);
   assert.equal(resolved.core.dynamics.joy.halfLifeHours, 11);
   assert.equal(resolved.core.dynamics.trust.baseline, 0.8);
+});
+
+test('null age means no demographic prior instead of numeric zero', () => {
+  const config = sanitizeConfig({ age: null, timezone: 'UTC' });
+  const state = defaultSessionState('age-null', config);
+  const expected = initialState(coreConfigFor('moderate', { age: null }), state.updatedAt);
+  assert.deepEqual(state.core.logits, expected.logits);
+  assert.deepEqual(state.core.slow, expected.slow);
 });
 test('sleep guard drops a composed character prompt before any persona text', () => {
   const now = Date.UTC(2026, 11, 21, 23, 30);
