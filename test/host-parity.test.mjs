@@ -53,6 +53,29 @@ test('async state store serializes mutations and persists the newest snapshot', 
   }
 });
 
+test('state cache promotes hot sessions before approximate LRU eviction', async () => {
+  const records = new Map();
+  for (let i = 0; i < 64; i += 1) {
+    const state = defaultSessionState(`session-${i}`);
+    state.core.S = 100 + i;
+    records.set(`agent:session-${i}`, state);
+  }
+  let lookups = 0;
+  const store = new AgentStateStore({
+    backend: {
+      lookup: async (key) => { lookups += 1; return records.get(key); },
+      register: async (key, value) => { records.set(key, value); },
+    },
+    sanitize: sanitizeSessionState,
+    defaults: (id) => defaultSessionState(id),
+  });
+  for (let i = 0; i < 64; i += 1) await store.get(`session-${i}`);
+  await store.get('session-0');
+  await store.get('session-64');
+  assert.equal((await store.get('session-0')).core.S, 100);
+  assert.equal(lookups, 65);
+});
+
 test('async state store commitWithRun is idempotent across store instances', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-run-state-'));
   try {

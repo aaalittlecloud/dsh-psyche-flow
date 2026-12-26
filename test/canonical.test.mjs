@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSessionState, sanitizeConfig, sanitizeScheduleDoc, sanitizeSessionState } from '../lib/config.mjs';
+import { __test as indexTest } from '../index.js';
 import { buildInjection, renderInjection } from '../lib/budget.mjs';
 import { advanceScientific } from '../lib/scientific.mjs';
 import { CHARACTER_PROMPT_IDS, characterPromptFor, isCharacterPersonaId } from '../lib/character-prompts.mjs';
@@ -93,6 +94,43 @@ test('character prompting is a child of persona injection', () => {
   const conflict = sanitizeConfig({ personaEnabled: false, characterPromptEnabled: true });
   assert.equal(conflict.personaEnabled, false);
   assert.equal(conflict.characterPromptEnabled, false);
+});
+test('session overrides resolve through the same host boundary as OpenClaw agents', () => {
+  const base = sanitizeConfig({ timezone: 'UTC', voiceOutput: false, stickersOutput: false, age: null });
+  const state = defaultSessionState('session-overrides', base);
+  state.overrides = { timezone: 'America/New_York', voiceOutput: true, stickersOutput: true, age: 22, core: { personality: 'sherlock' } };
+  const resolved = indexTest.sessionConfigFor(state, base);
+  assert.equal(resolved.timezone, 'America/New_York');
+  assert.equal(resolved.voiceOutput, true);
+  assert.equal(resolved.stickersOutput, true);
+  assert.equal(resolved.age, 22);
+  assert.equal(resolved.core.personaId, 'sherlock');
+});
+
+test('session configuration patches validate atomically at the boundary', () => {
+  const base = sanitizeConfig({ timezone: 'UTC', age: null });
+  const state = defaultSessionState('atomic-session', base);
+  const before = structuredClone(state);
+  const error = indexTest.applySessionScopedConfigPatch(state, {
+    timezone: 'Asia/Shanghai',
+    age: 20.5,
+  });
+  assert.match(error, /整数/);
+  assert.deepEqual(state, before);
+  assert.equal(indexTest.validateSessionScopedPatch({ timezone: 'Asia/Shanghai', age: 20 }), '');
+});
+
+test('partial core overrides retain sibling fields like OpenClaw agent resolution', () => {
+  const base = sanitizeConfig({ timezone: 'UTC', core: {
+    personality: 'moderate',
+    dynamics: { joy: { baseline: 0.9, halfLifeHours: 11 }, trust: { baseline: 0.8, halfLifeHours: 13 } },
+  } });
+  const state = defaultSessionState('partial-core', base);
+  state.overrides = { dynamics: { joy: { baseline: 0.4 } } };
+  const resolved = indexTest.sessionConfigFor(state, base);
+  assert.equal(resolved.core.dynamics.joy.baseline, 0.4);
+  assert.equal(resolved.core.dynamics.joy.halfLifeHours, 11);
+  assert.equal(resolved.core.dynamics.trust.baseline, 0.8);
 });
 test('sleep guard drops a composed character prompt before any persona text', () => {
   const now = Date.UTC(2026, 11, 21, 23, 30);

@@ -29,7 +29,7 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 - DSH 保留本地碎片记忆、情节记忆和聊天检索，同时注册与 OpenClaw 对齐的六个模型工具 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset`、`psyche_help`。OpenClaw 的同名工具由原生工具注册器提供。
 - DSH 与 OpenClaw 现在使用完全相同且严格的日程字段。每条日程必须使用 `sleep`、`rest`、`work`、`exercise`、`meal`、`social`、`light`、`screen` 之一作为唯一的 canonical `kind`，可选 `intensity`。两边都会拒绝已移除的 DSH `type` 字段、旧别名、按标题推断和按 sleepiness rate 推断。时间推进会生成 OpenClaw 风格的历史 rate intervals，并在 cue onset 触发 PRC。
 - 当 `sleepChatGuard` 在 `kind=sleep` 时段开启，DSH 会把完整提示词上下文替换成一句包含当前日程 `end` 时间的规则，明确写出本地计划醒来时间。它只延后普通聊天，其他请求正常处理，需要时可以安排醒后回复，受保护的请求不会保留日程、情绪或记忆块。
-- DSH 已迁入 `traceEnabled`、确定性 trace replay、host signals、sender provenance、voice/sticker/media output rates、per-session core overrides、age modulation、initial sleepiness 和 assistant run 去重。
+- DSH 已迁入 `traceEnabled`、确定性 trace replay、host signals、sender provenance、voice/sticker/media output rates、per-session core 与安全宿主覆盖（时区、年龄、语音/表情能力）、age modulation、initial sleepiness 和 assistant run 去重。会话覆盖会在状态推进、日程计算和模态提示中使用，不能改变全局管理员开关。
 - DSH 的白名单仍由插件面板管理。`trustHostSender` 只在宿主标记 `external_user` 且提供 sender id 时生效，不能替代宿主本身的身份校验。
 - `/psyche` 指令支持 `status`、`mood`、`verbose`、`schedule`、`diagnostics`、`trace`、`replay`、`reset core`、`mood reset`、`off`、`on` 和 `auto`。
 - DSH 现在有合并写入的异步状态存储层，带按会话锁、有界缓存和 flush。同步提示词 provider 先更新热缓存，再在后台排队写盘。
@@ -53,7 +53,7 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 
 实现参考认知评价、情绪调节、依恋和社会支持研究中的方向。增益、半衰期和阈值属于工程参数，不用于诊断，也不声称 AI 具有人的情绪或依恋。
 
-模型侧 `psyche_config action=set` 只修改安全的表达与输入设置。动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算属于宿主或管理员配置，避免模型为了迎合当前对话自行调参。
+模型侧 `psyche_config action=set` 只修改安全的表达与输入设置。`scope=agent`（或 `session`）写入当前会话，包括该会话的时区，`scope=global`（或 `template`）写入共享默认值。全局 `sleepChatGuard` 不能通过会话作用域修改，年龄和语音/表情能力保持会话级。动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算属于宿主或管理员配置，避免模型为了迎合当前对话自行调参。
 
 ## 数据
 

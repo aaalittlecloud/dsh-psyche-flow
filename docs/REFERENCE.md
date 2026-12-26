@@ -25,7 +25,7 @@ These are host integration differences and do not change the scientific core.
 - DSH retains local fragment memory, episodic memory and chat search, while registering the same six model tools as OpenClaw: `psyche_schedule`, `psyche_event`, `psyche_config`, `psyche_report`, `psyche_state_reset`, and `psyche_help`. OpenClaw provides those names through its native registry.
 - DSH and OpenClaw use the same strict schedule fields. Every entry requires exactly one canonical `kind` from `sleep`, `rest`, `work`, `exercise`, `meal`, `social`, `light` and `screen`, and may include `intensity`. The removed DSH `type` field, aliases, title inference and sleepiness-rate inference are rejected in both plugins. Time progression generates OpenClaw-style historical rate intervals and PRC cue onset.
 - When `sleepChatGuard` is enabled during `kind=sleep`, DSH replaces the complete prompt context with one sentence containing the active entry's `end` time as the local scheduled wake time. It defers ordinary chat, handles other requests normally, and can schedule an ordinary-chat reply after waking when needed. No schedule, mood or memory block is retained in that guarded request.
-- DSH now includes trace replay, host signals, sender provenance, voice/sticker/media output rates, per-session core overrides, age modulation, initial sleepiness and assistant run deduplication.
+- DSH now includes trace replay, host signals, sender provenance, voice/sticker/media output rates, per-session core and safe host overrides (timezone, age, voice/sticker capabilities), age modulation, initial sleepiness and assistant run deduplication. Session overrides are used by state transitions, schedule calculations and modality hints, while global administrator switches remain global.
 - DSH manages its whitelist in the plugin panel. `trustHostSender` only applies when the host marks input as `external_user` and supplies a sender id. It does not replace host identity validation.
 - The `/psyche` command supports `status`, `mood`, `verbose`, `schedule`, `diagnostics`, `trace`, `replay`, `reset core`, `mood reset`, `off`, `on` and `auto`.
 - DSH now has a coalescing asynchronous state writer with per-session locks, bounded cache and flush support. The synchronous prompt provider updates the cache and schedules the write in the background.
@@ -49,7 +49,7 @@ Only whitelisted sessions receive a bounded state block. It includes persona, af
 
 Directions are informed by appraisal, emotion regulation, attachment and social support research. Gains, half-lives and thresholds are engineering parameters. They do not diagnose users or claim that an AI has human feelings or attachment.
 
-Model-facing `psyche_config action=set` only changes safe presentation and input settings. Dynamics, sleep constants, friction constants, initial sleep pressure and memory budgets remain host or administrator settings, so a model cannot tune the experiment to fit the current conversation.
+Model-facing `psyche_config action=set` only changes safe presentation and input settings. `scope=agent` (or `session`) writes the current session, including its timezone, while `scope=global` (or `template`) writes shared defaults. The global `sleepChatGuard` switch cannot be changed through an agent scope, and age or modality capabilities stay session-local. Dynamics, sleep constants, friction constants, initial sleep pressure and memory budgets remain host or administrator settings, so a model cannot tune the experiment to fit the current conversation.
 
 ## Data
 

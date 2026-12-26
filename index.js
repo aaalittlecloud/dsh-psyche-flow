@@ -355,8 +355,8 @@ function runContextFor(value, sessionId) {
   };
 }
 
-function framedInjection(text) {
-  const budget = Number.isFinite(Number(config?.budgetChars)) ? Number(config.budgetChars) : 2400;
+function framedInjection(text, cfg = config) {
+  const budget = Number.isFinite(Number(cfg?.budgetChars)) ? Number(cfg.budgetChars) : 2400;
   return snapshotText(text, Math.max(200, budget));
 }
 
@@ -375,6 +375,50 @@ function activeCharacterPersonaId(state) {
     ? personalityOverride
     : (overrides.personaId ?? nested.personaId ?? config?.core?.personaId);
   return typeof candidate === 'string' ? candidate.trim() : '';
+}
+
+function validTimezone(value) {
+  if (typeof value !== 'string' || value.trim() === '') return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value.trim() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function mergeSessionConfigValue(baseValue, overrideValue) {
+  const baseRecord = baseValue && typeof baseValue === 'object' && !Array.isArray(baseValue) ? baseValue : {};
+  const overrideRecord = overrideValue && typeof overrideValue === 'object' && !Array.isArray(overrideValue) ? overrideValue : null;
+  if (!overrideRecord) return overrideValue;
+  const out = { ...baseRecord };
+  for (const [key, value] of Object.entries(overrideRecord)) {
+    const baseChild = out[key];
+    const childRecord = value && typeof value === 'object' && !Array.isArray(value);
+    out[key] = childRecord
+      ? mergeSessionConfigValue(baseChild, value)
+      : value;
+  }
+  return out;
+}
+
+/** Resolve safe session overrides once at the host boundary, like OpenClaw's
+ * per-agent config resolver. Global-only controls remain global. */
+function sessionConfigFor(state, baseConfig = config) {
+  const base = baseConfig && typeof baseConfig === 'object' ? baseConfig : {};
+  const overrides = state && state.overrides && typeof state.overrides === 'object' ? state.overrides : {};
+  const nested = overrides.core && typeof overrides.core === 'object' && !Array.isArray(overrides.core)
+    ? overrides.core : {};
+  const core = { ...(base.core || {}) };
+  for (const key of ['personality', 'dynamics', 'affect', 'sleep', 'friction']) {
+    const override = overrides[key] !== undefined ? overrides[key] : nested[key];
+    if (override !== undefined) core[key] = mergeSessionConfigValue(core[key], override);
+  }
+  const patch = { ...base, core };
+  for (const key of ['timezone', 'age', 'voiceOutput', 'stickersOutput']) {
+    if (overrides[key] !== undefined) patch[key] = overrides[key];
+  }
+  return sanitizeConfig(patch);
 }
 
 /** Keep the role prompt and the editable persona field as one deliberate source. */
@@ -403,12 +447,13 @@ function applyCharacterPromptPreference(state, enabled) {
 function advancedStateView(sessionId) {
   try {
     let state = getSessionState(sessionId);
+    const sessionConfig = sessionConfigFor(state);
     const now = Date.now();
-    const activity = currentActivity(mergedSchedule(sessionId), now, config.timezone);
-    advanceScientific(state, config, [], now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
+    const activity = currentActivity(mergedSchedule(sessionId), now, sessionConfig.timezone);
+    advanceScientific(state, sessionConfig, [], now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
     const before = stateSignature(state);
-    const rollView = { ...config, randomEventsEnabled: state.randomEventsEnabled === true, randomEvents: Array.isArray(state.randomEvents) ? state.randomEvents : [] };
-    const rolled = rollDailyEvents(state, rollView, now, config.timezone);
+    const rollView = { ...sessionConfig, randomEventsEnabled: state.randomEventsEnabled === true, randomEvents: Array.isArray(state.randomEvents) ? state.randomEvents : [] };
+    const rolled = rollDailyEvents(state, rollView, now, sessionConfig.timezone);
     state = expireEvents(rolled, now);
     if (before !== stateSignature(state)) { sessionCache.set(sessionId, state); persistSessionState(sessionId, state); }
     return state;
@@ -437,27 +482,28 @@ function provider(assembly) {
 
     const now = Date.now();
     let state = getSessionState(sessionId);
+    const sessionConfig = sessionConfigFor(state);
     // 会话注入开关（/psyche off）：关闭时不注入（白名单仍保留）。
     if (state.injectionEnabled === false) return '';
     const persistedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : now;
 
     // 1. 时间驱动推进。
-    const activity = currentActivity(mergedSchedule(sessionId), now, config.timezone);
-    advanceScientific(state, config, [], now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
+    const activity = currentActivity(mergedSchedule(sessionId), now, sessionConfig.timezone);
+    advanceScientific(state, sessionConfig, [], now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
 
     // 2. 情节记忆天切换（当日一次）：草稿压缩/丢弃 + 遗忘批压缩（llm 经模块级 toolCtx）。
-    rotateEpisodicDay(toolCtx, sessionId, state, now);
+    rotateEpisodicDay(toolCtx, sessionId, state, now, sessionConfig);
 
     // 3. 随机事件掷骰 + 效果过期 —— 命中/过期视为结构性变化；
     //    会话级设置：随机事件开关与列表来自会话状态（SESSION-SCOPED §2）。
     const before = stateSignature(state);
     const eventHitsBefore = { ...(state.eventLastHit || {}) };
     const rollView = {
-      ...config,
+      ...sessionConfig,
       randomEventsEnabled: state.randomEventsEnabled === true,
       randomEvents: Array.isArray(state.randomEvents) ? state.randomEvents : [],
     };
-    state = rollDailyEvents(state, rollView, now, config.timezone);
+    state = rollDailyEvents(state, rollView, now, sessionConfig.timezone);
     state = expireEvents(state, now);
     // 将命中的 canonical eventDelta 转成一次 Bridge transition。
     const eventInputs = [];
@@ -473,7 +519,7 @@ function provider(assembly) {
       if (Object.keys(deltas).length > 0) eventInputs.push({ kind: 'affectDelta', at: hit, deltas, source: 'cron' });
       if (Number(event.sleepinessDelta) !== 0) eventInputs.push({ kind: 'dose', at: hit, sleep: Number(event.sleepinessDelta) });
     }
-    if (eventInputs.length > 0) advanceScientific(state, config, eventInputs, now);
+    if (eventInputs.length > 0) advanceScientific(state, sessionConfig, eventInputs, now);
     const structural = before !== stateSignature(state);
 
     // 4. 最近用户消息（≤40 条向前扫描）。
@@ -481,10 +527,10 @@ function provider(assembly) {
 
     // 5. 记忆召回（debounce：仅当超过 recallDebounceMinutes 才更新 lastRecalledAt）。
     let recalled = [];
-    if (config.memory && config.memory.enabled === true) {
-      const debounceMinutes = clamp(Number(config.memory.recallDebounceMinutes) || 30, 1, 1440);
+    if (sessionConfig.memory && sessionConfig.memory.enabled === true) {
+      const debounceMinutes = clamp(Number(sessionConfig.memory.recallDebounceMinutes) || 30, 1, 1440);
       const due = !Number.isFinite(state.lastRecallAt) || now - state.lastRecallAt >= debounceMinutes * 60_000;
-      const result = recall(state.memories, userText, now, config.memory);
+      const result = recall(state.memories, userText, now, sessionConfig.memory);
       recalled = result.picked;
       if (due) {
         state.memories = result.memories;
@@ -512,7 +558,7 @@ function provider(assembly) {
     const rolePrompt = state.personaEnabled === true && state.characterPromptEnabled === true
       ? characterPromptFor(activeCharacterPersonaId(state))
       : '';
-    const personaSource = (typeof state.persona === 'string' && state.persona.trim()) || config.persona;
+    const personaSource = (typeof state.persona === 'string' && state.persona.trim()) || sessionConfig.persona;
     const freePersona = state.personaEnabled === true && !(state.personaSource === 'character' && rolePrompt !== '')
       ? `${personaSource}${(() => { const rel = expressionFor(state.bridge?.activePartnerId && state.bridge?.relations ? state.bridge.relations[state.bridge.activePartnerId] : undefined); return rel ? `
 关系提示：表达风格=${rel.style}，披露层级=${rel.disclosure}，包容表达=${rel.inclusive ? '可用' : '谨慎'}。` : ''; })()}`
@@ -523,26 +569,26 @@ function provider(assembly) {
     const personaText = [characterPersona, freePersona].filter((value) => value !== '').join('\n\n');
     const injection = renderInjection(
       state,
-      config,
+      sessionConfig,
       mergedSchedule(sessionId),
       null,
       state.memories,
       now,
-      config.timezone,
+      sessionConfig.timezone,
       recalled,
       personaText,
       state.episodes,
       recalledEpisodes,
     );
-    const framed = framedInjection(injection);
+    const framed = framedInjection(injection, sessionConfig);
     const requestContext = runContextFor(assembly, sessionId);
     runSnapshots.set(requestContext, { rules: FLOW_OPEN_TAG, snapshot: framed });
     agentDiagnostics.noteRequest(sessionId, 'attached');
-    agentDiagnostics.noteInjection(sessionId, [...framed].length, config.injectionMode, config.budgetChars, now);
+    agentDiagnostics.noteInjection(sessionId, [...framed].length, sessionConfig.injectionMode, sessionConfig.budgetChars, now);
     diagnostics.lastInjection[sessionId] = {
       at: Date.now(), // 诊断时间戳使用真实时间（与 recordError/recordTool 一致）。
       chars: [...framed].length,
-      mode: config.injectionMode,
+      mode: sessionConfig.injectionMode,
       recalledCount: recalled.length,
       episodeCount: recalledEpisodes.length,
       // 诊断默认不复制提示正文、记忆或事件文本。需要预览时由本地调试面板显式请求，
@@ -642,6 +688,9 @@ const scheduleSetTool = {
       if (rawEntries.length > MAX_TOOL_ENTRIES) {
         return { ok: false, summary: `一次最多处理 ${MAX_TOOL_ENTRIES} 条日程` };
       }
+      const scope = args && typeof args === 'object' && args.scope === 'global' ? 'global' : 'session';
+      const sessionConfig = scope === 'session' && toolSessionId !== ''
+        ? sessionConfigFor(getSessionState(toolSessionId)) : config;
       const errors = [];
       const cleaned = [];
       for (const raw of rawEntries) {
@@ -657,7 +706,7 @@ const scheduleSetTool = {
           cleaned.push({ id: raw.id });
           continue;
         }
-        const result = validateEntry(raw, action === 'update', { now: Date.now(), timezone: config.timezone });
+        const result = validateEntry(raw, action === 'update', { now: Date.now(), timezone: sessionConfig.timezone });
         if (!result.ok) {
           errors.push(result.error || '条目无效');
           continue;
@@ -667,7 +716,6 @@ const scheduleSetTool = {
       if (errors.length > 0) return { ok: false, summary: errors.join('；') };
       if (cleaned.length === 0) return { ok: false, summary: '没有可处理的条目' };
 
-      const scope = args && typeof args === 'object' && args.scope === 'global' ? 'global' : 'session';
       let summary;
       if (scope === 'global') {
         // 全局主日程（受控）：与调用会话无关，仅 when 白名单门控保证可见性。
@@ -733,17 +781,19 @@ const scheduleQueryTool = {
         : 'week';
       const scope = args && typeof args === 'object' && ['session', 'global'].includes(args.scope) ? args.scope : 'merged';
       let items;
+      let sessionState = null;
       if (scope === 'global') {
         items = scheduleItems();
       } else {
         const sessionId = toolSessionId;
         if (sessionId === '') return { ok: false, summary: '无法确定当前会话，请稍后重试' };
-        const sessionState = getSessionState(sessionId);
+        sessionState = getSessionState(sessionId);
         items = scope === 'session'
           ? (Array.isArray(sessionState.scheduleItems) ? sessionState.scheduleItems : [])
           : mergedSchedule(sessionId);
       }
-      let summary = formatScheduleText(items, range, Date.now(), config.timezone);
+      const sessionConfig = scope === 'global' ? config : sessionConfigFor(sessionState || getSessionState(toolSessionId));
+      let summary = formatScheduleText(items, range, Date.now(), sessionConfig.timezone);
       if (summary.trim() === '') summary = '当前没有任何日程安排。';
       return { ok: true, summary };
     } catch (error) {
@@ -916,10 +966,10 @@ function maybeForgetCompress(ctx, sessionId, state, todayISO) {
 }
 
 /** 天切换/遗忘压缩（provider 同步段）：草稿压缩/丢弃按天，遗忘批压缩按 lastCompressDayISO 日闸。 */
-function rotateEpisodicDay(ctx, sessionId, state, now) {
+function rotateEpisodicDay(ctx, sessionId, state, now, sessionConfig = config) {
   try {
     const epi = state.episodic && typeof state.episodic === 'object' ? state.episodic : EPISODIC_DEFAULTS;
-    const todayISO = timeInZone(now, config.timezone).dateISO;
+    const todayISO = timeInZone(now, sessionConfig.timezone).dateISO;
     const prevDayISO = typeof state.dayISO === 'string' && state.dayISO !== '' ? state.dayISO : '';
     if (prevDayISO !== todayISO) {
       const draft = typeof state.dayDraft === 'string' ? state.dayDraft : '';
@@ -1231,7 +1281,7 @@ const eventQueryTool = {
 // input settings. Scientific constants stay in host/admin configuration so a
 // model cannot tune the experiment to fit the current conversation.
 const CONFIG_ALLOWED_KEYS = ['persona', 'personaEnabled', 'characterPromptEnabled', 'timezone', 'age', 'voiceOutput', 'stickersOutput', 'sleepChatGuard', 'randomEventsEnabled', 'randomEvents'];
-const SESSION_SCOPED_CONFIG_KEYS = ['persona', 'personaEnabled', 'characterPromptEnabled', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
+const SESSION_SCOPED_CONFIG_KEYS = ['persona', 'personaEnabled', 'characterPromptEnabled', 'timezone', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
 
 function validatePersonalityPatch(value, field = 'personality') {
   if (!isPersonaInput(value)) return `${field} 必须是有效的人格 ID 或完整 Big Five 向量`;
@@ -1258,7 +1308,25 @@ function normalizeCanonicalConfigPatch(patch) {
   return out;
 }
 
+function validateSessionScopedPatch(patch) {
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'persona' && typeof value !== 'string') return 'persona 必须是字符串';
+    if (['personaEnabled', 'characterPromptEnabled', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled'].includes(key) && typeof value !== 'boolean') {
+      return `${key} 必须是布尔值`;
+    }
+    if (key === 'timezone' && (typeof value !== 'string' || !validTimezone(value))) return 'timezone 必须是有效的 IANA 时区名称';
+    if (key === 'age' && value !== null && (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 120)) {
+      return 'age 必须是 1 到 120 的整数，或 null';
+    }
+    if (key === 'randomEvents' && (!Array.isArray(value) || value.length > 50)) return 'randomEvents 必须是最多 50 项的数组';
+    if (!SESSION_SCOPED_CONFIG_KEYS.includes(key)) return `未知会话键：${key}`;
+  }
+  return '';
+}
+
 function applySessionScopedConfigPatch(state, patch) {
+  const validationError = validateSessionScopedPatch(patch);
+  if (validationError !== '') return validationError;
   for (const [key, value] of Object.entries(patch)) {
     if (key === 'persona' && typeof value === 'string') {
       state.persona = [...value.trim()].slice(0, 2000).join('');
@@ -1269,6 +1337,11 @@ function applySessionScopedConfigPatch(state, patch) {
       if (value !== true) applyCharacterPromptPreference(state, false);
     }
     else if (key === 'characterPromptEnabled' && typeof value === 'boolean') applyCharacterPromptPreference(state, value);
+    else if (key === 'timezone') {
+      if (typeof value !== 'string' || !validTimezone(value)) return 'timezone 必须是有效的 IANA 时区名称';
+      if (!state.overrides || typeof state.overrides !== 'object') state.overrides = {};
+      state.overrides.timezone = value.trim();
+    }
     else if (key === 'randomEventsEnabled' && typeof value === 'boolean') state.randomEventsEnabled = value;
     else if (key === 'randomEvents' && Array.isArray(value)) state.randomEvents = sanitizeEvents(value);
     else if (['core', 'personality', 'dynamics', 'affect', 'sleep', 'friction', 'initialSleepiness', 'age', 'voiceOutput', 'stickersOutput'].includes(key)) {
@@ -1339,6 +1412,20 @@ const configSetTool = {
       const templateKeys = Object.keys(filtered).filter((key) => !SESSION_SCOPED_CONFIG_KEYS.includes(key));
       const parts = [];
 
+      // Match OpenClaw's scope contract. A session/agent patch must never
+      // silently mutate the global prompt switch. Global writes also cannot
+      // change fields that are intentionally agent-local.
+      if (scope === 'session' && templateKeys.length > 0) {
+        return { ok: false, summary: `以下字段只能使用 scope=template：${templateKeys.join('、')}。本会话设置没有写入。` };
+      }
+      const agentOnlyTemplateKeys = new Set(['age', 'voiceOutput', 'stickersOutput']);
+      const skippedGlobalKeys = scope === 'template'
+        ? Object.keys(filtered).filter((key) => agentOnlyTemplateKeys.has(key))
+        : [];
+      const writableTemplateKeys = scope === 'template'
+        ? Object.keys(filtered).filter((key) => !agentOnlyTemplateKeys.has(key))
+        : templateKeys;
+
       // 会话级键：scope=session → 当前会话状态；scope=template → 全局模板。
       if (scope === 'session' && sessionKeys.length > 0) {
         const sessionId = toolSessionId;
@@ -1355,14 +1442,12 @@ const configSetTool = {
           return { ok: false, summary: '会话设置保存失败，请稍后再试' };
         }
         parts.push(`已写入本会话设置：${sessionKeys.join('、')}`);
-      } else if (scope === 'template' && sessionKeys.length > 0) {
-        templateKeys.push(...sessionKeys);
       }
 
       // 全局键/模板：写 config。
-      if (templateKeys.length > 0) {
+      if (scope === 'template' && writableTemplateKeys.length > 0) {
         const templatePatch = {};
-        for (const key of templateKeys) templatePatch[key] = filtered[key];
+        for (const key of writableTemplateKeys) templatePatch[key] = filtered[key];
         const normalizedTemplatePatch = normalizeCanonicalConfigPatch(templatePatch);
         let next;
         try {
@@ -1374,8 +1459,9 @@ const configSetTool = {
           return { ok: false, summary: '配置保存失败，请稍后再试' };
         }
         config = next;
-        parts.push(`已写入全局模板：${templateKeys.join('、')}`);
+        parts.push(`已写入全局模板：${writableTemplateKeys.join('、')}`);
       }
+      if (skippedGlobalKeys.length > 0) parts.push(`以下字段仅适用于当前会话，未修改全局模板：${skippedGlobalKeys.join('、')}`);
 
       if (parts.length === 0) {
         return { ok: false, summary: '没有发生任何变更' };
@@ -1411,23 +1497,27 @@ const configQueryTool = {
   },
   async execute() {
     try {
-      const personaEnabled = config.personaEnabled === true;
       const currentSession = toolSessionId !== '' ? getSessionState(toolSessionId) : null;
+      const effective = currentSession ? sessionConfigFor(currentSession) : config;
+      const personaEnabled = currentSession ? currentSession.personaEnabled !== false : effective.personaEnabled === true;
       const characterPromptEnabled = currentSession
-        ? currentSession.characterPromptEnabled === true
-        : config.characterPromptEnabled === true;
-      const persona = typeof config.persona === 'string' && config.persona !== '' ? config.persona : '';
+        ? currentSession.personaEnabled === true && currentSession.characterPromptEnabled === true
+        : effective.characterPromptEnabled === true;
+      const persona = currentSession && typeof currentSession.persona === 'string' && currentSession.persona !== ''
+        ? currentSession.persona : (typeof effective.persona === 'string' && effective.persona !== '' ? effective.persona : '');
       const personaPreview = persona === '' ? '' : `（${[...persona].slice(0, 40).join('')}${[...persona].length > 40 ? '…' : ''}）`;
-      const corePersonality = config.core?.personality;
-      const coreLabel = config.core?.personaId || (typeof corePersonality === 'string' ? corePersonality : (corePersonality && typeof corePersonality === 'object' ? 'custom vector' : 'moderate'));
+      const corePersonality = effective.core?.personality;
+      const coreLabel = effective.core?.personaId || (typeof corePersonality === 'string' ? corePersonality : (corePersonality && typeof corePersonality === 'object' ? 'custom vector' : 'moderate'));
+      const eventEnabled = currentSession ? currentSession.randomEventsEnabled === true : effective.randomEventsEnabled === true;
+      const eventCount = currentSession && Array.isArray(currentSession.randomEvents) ? currentSession.randomEvents.length : (Array.isArray(effective.randomEvents) ? effective.randomEvents.length : 0);
       const lines = [
         `人格：${personaEnabled ? '开启' : '关闭'}${personaEnabled ? personaPreview : ''}`,
         `角色人格提示：${characterPromptEnabled ? '开启（仅对内置角色 ID 生效）' : '关闭'}`,
         `核心人格：${coreLabel}`,
 
-        `随机事件：${config.randomEventsEnabled === true ? '开启' : '关闭'}，共 ${Array.isArray(config.randomEvents) ? config.randomEvents.length : 0} 个`,
-        `睡眠时段闲聊提示：${config.sleepChatGuard === true ? '开启' : '关闭'}`,
-        `记忆：${config.memory && config.memory.enabled === true ? '开启' : '关闭'}，半衰期 ${config.memory ? config.memory.halfLifeDays : '—'} 天，最多召回 ${config.memory ? config.memory.maxRecall : '—'} 条`,
+        `随机事件：${eventEnabled ? '开启' : '关闭'}，共 ${eventCount} 个`,
+        `睡眠时段闲聊提示：${effective.sleepChatGuard === true ? '开启' : '关闭'}`,
+        `记忆：${effective.memory && effective.memory.enabled === true ? '开启' : '关闭'}，半衰期 ${effective.memory ? effective.memory.halfLifeDays : '—'} 天，最多召回 ${effective.memory ? effective.memory.maxRecall : '—'} 条`,
       ];
       const whitelistCount = Array.isArray(config.whitelist) ? config.whitelist.length : 0;
       lines.push(`白名单：${config.allSessions === true ? '全部会话' : `${whitelistCount} 个会话`}（白名单仅可在设置面板修改）`);
@@ -1646,7 +1736,7 @@ const reportTool = {
             : action === 'remove' ? [{ kind: 'relationRemove', partnerId }]
               : [{ kind: 'relationEvent', partnerId, type: String(args?.event || 'presence'), intensity: clamp(Number(args?.intensity ?? .7), 0, 1), ...socialAppraisal }];
       } else return { ok: false, summary: 'kind 无效。' };
-      advanceScientific(st, config, inputs, now);
+      advanceScientific(st, sessionConfigFor(st), inputs, now);
       sessionCache.set(id, st); persistSessionState(id, st);
       return { ok: true, summary: `已记录 ${kind} 报告。` };
     } catch (error) { return { ok: false, summary: `报告失败：${errorMessage(error)}` }; }
@@ -1664,17 +1754,18 @@ const resetTool = {
       const scope = String(args?.scope || 'all');
       if (scope === 'all') { const fresh = defaultSessionState(id, config); sessionCache.set(id, fresh); persistSessionState(id, fresh); return { ok: true, summary: '已重置全部 canonical 状态。' }; }
       const st = getSessionState(id); const now = Date.now();
+      const effective = sessionConfigFor(st);
       if (scope === 'schedule') st.scheduleItems = [];
       else if (scope === 'events') { st.activeEffects = []; st.eventLastHit = {}; st.eventLastMinute = {}; }
       else if (scope === 'config') st.overrides = {};
       else if (scope === 'relations') st.bridge = { ...(st.bridge || {}), relations: {}, activePartnerId: null };
         else if (scope === 'sleepiness' && st.core) {
-          const fresh = defaultSessionState(id, config).core;
+          const fresh = defaultSessionState(id, effective).core;
           st.core = { ...st.core, S: fresh.S, sleepAt: now };
         } else if (scope === 'friction' && st.core) {
           st.core = { ...st.core, friction: 0, frictionAt: now };
         } else if (scope === 'emotions' && st.core) {
-          const fresh = defaultSessionState(id, config).core;
+          const fresh = defaultSessionState(id, effective).core;
           st.core = { ...st.core, logits: fresh.logits, slow: fresh.slow, drift: fresh.drift, affectAt: now, driftAt: now };
         }
       st.updatedAt = now; sessionCache.set(id, st); persistSessionState(id, st);
@@ -1755,11 +1846,12 @@ function onSessionEvent(session, event) {
     if ((isUser || isAssistant) && text === '') return;
     const now = Date.now();
     const state = getSessionState(sessionId);
+    const sessionConfig = sessionConfigFor(state);
 
     // 情节记忆草稿：追加当天文本（≤3000 字）；dayISO 缺省或非今天时重置（天切换在 provider 做，这里防御）。
     try {
       if (text !== '') {
-        const todayISO = timeInZone(now, config.timezone).dateISO;
+        const todayISO = timeInZone(now, sessionConfig.timezone).dateISO;
         if (typeof state.dayISO !== 'string' || state.dayISO === '' || state.dayISO !== todayISO) {
           state.dayDraft = '';
           state.dayISO = todayISO;
@@ -1780,10 +1872,10 @@ function onSessionEvent(session, event) {
       if (recentRuns.includes(runId)) return;
       state.recentRuns = [...recentRuns, runId].slice(-128);
     }
-    const activity = currentActivity(mergedSchedule(sessionId), now, config.timezone);
+    const activity = currentActivity(mergedSchedule(sessionId), now, sessionConfig.timezone);
     const counts = isAssistant ? extractOutputs([{ role: 'assistant', content: event.data?.content }]) : null;
     const inputs = counts ? [{ kind: 'output', runId: `${sessionId}:${now}`, text: counts.textLength, voice: counts.voiceChars, sticker: counts.stickerCount, media: counts.mediaCount }] : [];
-    if (config.hostSignalsEnabled === true) {
+    if (sessionConfig.hostSignalsEnabled === true) {
       const factKind = source.toolFailure === true || source.error === true || source.ok === false || source.success === false
         ? 'toolFailure'
         : source.toolSuccess === true || source.ok === true || source.success === true
@@ -1800,7 +1892,7 @@ function onSessionEvent(session, event) {
         inputs.push(...hostSignalInputs(partition.fresh, now));
       }
     }
-    if (inputs.length > 0) advanceScientific(state, config, inputs, now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
+    if (inputs.length > 0) advanceScientific(state, sessionConfig, inputs, now, activity.kind === 'item' ? activity.item : null, mergedSchedule(sessionId));
     sessionCache.set(sessionId, state);
     persistSessionState(sessionId, state);
   } catch (error) {
@@ -1879,11 +1971,12 @@ async function handleState(ctx, request) {
       else if (sessions.length > 0) sessionId = sessions[0].id;
     }
     const state = sessionId !== '' && isWhitelisted(sessionId) ? advancedStateView(sessionId) : null;
+    const stateConfig = state ? sessionConfigFor(state) : config;
     const merged = mergedSchedule(sessionId);
     // 今日日程（GUI 只读展示）：todayItems 失败时降级为空形态，不影响主响应。
     let today = { dateISO: '', weekdayName: '', items: [] };
     try {
-      today = todayItems(merged, Date.now(), config.timezone);
+      today = todayItems(merged, Date.now(), stateConfig.timezone);
       // scope 标记：子表（本会话专属）条目标 'sub'，主表条目标 'master'。
       const subIds = new Set();
       if (sessionId !== '') {
@@ -1904,12 +1997,12 @@ async function handleState(ctx, request) {
     let now = { hhmm: '', weekdayName: '', active: null, next: null };
     try {
       const nowMs = Date.now();
-      const nowTz = timeInZone(nowMs, config.timezone);
+      const nowTz = timeInZone(nowMs, stateConfig.timezone);
       now.hhmm = nowTz.hhmm;
       now.weekdayName = nowTz.weekdayName;
-      const activity = currentActivity(merged, nowMs, config.timezone);
+      const activity = currentActivity(merged, nowMs, stateConfig.timezone);
       now.active = activity && activity.kind === 'item' ? activity.item : null;
-      const upcomingList = upcoming(merged, nowMs, config.timezone, 1);
+      const upcomingList = upcoming(merged, nowMs, stateConfig.timezone, 1);
       const first = Array.isArray(upcomingList) && upcomingList.length > 0 ? upcomingList[0] : null;
       now.next = first && first.item && typeof first.item === 'object' ? { ...first.item, label: first.label } : null;
     } catch (error) {
@@ -1921,7 +2014,7 @@ async function handleState(ctx, request) {
     let episodes = [];
     try {
       if (state && Array.isArray(state.episodes)) {
-        const todayISO = timeInZone(Date.now(), config.timezone).dateISO;
+        const todayISO = timeInZone(Date.now(), stateConfig.timezone).dateISO;
         for (const episode of state.episodes.slice(0, 50)) {
           const n = daysBetween(episode.dayISO, todayISO);
           const budget = episodic && Number.isFinite(episodeBudget(Number(episode.origChars) || 0, n, episodic))
@@ -1943,7 +2036,7 @@ async function handleState(ctx, request) {
         const sessionState = getSessionState(sessionId);
         eventPreview = {
           enabled: sessionState.randomEventsEnabled === true,
-          rows: previewEvents(sessionState.randomEvents, sessionState, Date.now(), config.timezone),
+          rows: previewEvents(sessionState.randomEvents, sessionState, Date.now(), stateConfig.timezone),
         };
       } catch (error) {
         recordError(`事件预览失败：${errorMessage(error)}`);
@@ -2225,6 +2318,29 @@ async function handleSession(_ctx, request) {
   const patch = body.patch;
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) return badRequest('session-invalid', 'patch 必须是对象');
 
+  // Validate the complete request before touching state. This keeps a bad
+  // mixed patch from persisting its earlier fields and mirrors the atomic
+  // boundary used by the model-facing configuration tool.
+  if (patch.core !== undefined && (patch.core === null || typeof patch.core !== 'object' || Array.isArray(patch.core))) {
+    return badRequest('session-invalid', 'core 必须是对象');
+  }
+  if (patch.persona !== undefined && typeof patch.persona !== 'string') return badRequest('session-invalid', 'persona 必须是字符串');
+  for (const key of ['personaEnabled', 'characterPromptEnabled', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled']) {
+    if (patch[key] !== undefined && typeof patch[key] !== 'boolean') return badRequest('session-invalid', `${key} 必须是布尔值`);
+  }
+  if (patch.age !== undefined && patch.age !== null && (typeof patch.age !== 'number' || !Number.isInteger(patch.age) || patch.age < 1 || patch.age > 120)) {
+    return badRequest('session-invalid', 'age 必须是 1 到 120 的整数，或 null');
+  }
+  if (patch.timezone !== undefined && (typeof patch.timezone !== 'string' || !validTimezone(patch.timezone))) {
+    return badRequest('session-invalid', 'timezone 必须是有效的 IANA 时区名称');
+  }
+  if (patch.randomEvents !== undefined && (!Array.isArray(patch.randomEvents) || patch.randomEvents.length > 50)) {
+    return badRequest('session-invalid', 'randomEvents 必须是最多 50 项的数组');
+  }
+  if (patch.episodic !== undefined && (patch.episodic === null || typeof patch.episodic !== 'object' || Array.isArray(patch.episodic))) {
+    return badRequest('session-invalid', 'episodic 必须是对象');
+  }
+
   const state = getSessionState(sessionId);
   const now = Date.now();
   let touched = false;
@@ -2235,6 +2351,10 @@ async function handleSession(_ctx, request) {
   for (const key of ['age', 'voiceOutput', 'stickersOutput']) {
     if (patch[key] !== undefined) { state.overrides = { ...(state.overrides || {}), [key]: patch[key] }; touched = true; }
   }
+  if (patch.timezone !== undefined) {
+    state.overrides = { ...(state.overrides || {}), timezone: patch.timezone.trim() };
+    touched = true;
+  }
   if (typeof patch.persona === 'string') { state.persona = [...patch.persona.trim()].slice(0, 2000).join(''); state.personaSource = 'manual'; touched = true; }
   if (typeof patch.personaEnabled === 'boolean') {
     state.personaEnabled = patch.personaEnabled;
@@ -2244,7 +2364,6 @@ async function handleSession(_ctx, request) {
   if (typeof patch.characterPromptEnabled === 'boolean') { applyCharacterPromptPreference(state, patch.characterPromptEnabled); touched = true; }
   if (typeof patch.randomEventsEnabled === 'boolean') { state.randomEventsEnabled = patch.randomEventsEnabled; touched = true; }
   if (patch.randomEvents !== undefined) {
-    if (!Array.isArray(patch.randomEvents) || patch.randomEvents.length > 50) return badRequest('session-invalid', 'randomEvents 必须是最多 50 项的数组');
     state.randomEvents = sanitizeEvents(patch.randomEvents); touched = true;
   }
   // 情节记忆配置（EPISODIC-MEMORY §5）：逐字段钳制。
@@ -2314,7 +2433,8 @@ async function handleMemory(_ctx, request) {
     if (state.memories.length === before) return badRequest('memory-invalid', '找不到要删除的记忆');
   }
 
-  state.memories = trimMemories(state.memories, now, config.memory ? config.memory.halfLifeDays : 30);
+  const sessionConfig = sessionConfigFor(state);
+  state.memories = trimMemories(state.memories, now, sessionConfig.memory ? sessionConfig.memory.halfLifeDays : 30);
   state.updatedAt = now;
   if (!persistSessionState(sessionId, state)) {
     return json({ ok: false, code: 'save-failed', error: '状态保存失败' }, 500);
@@ -2591,8 +2711,9 @@ function makeTurnStopping(ctx) {
                 clearTimeout(timer);
                 if (!Array.isArray(entries) || entries.length === 0) return;
                 const state = getSessionState(sessionId);
+                const sessionConfig = sessionConfigFor(state);
                 const now = Date.now();
-                const today = timeInZone(now, config.timezone).dateISO;
+                const today = timeInZone(now, sessionConfig.timezone).dateISO;
                 if (state.memoryQuotaUsedDay !== today) {
                   state.memoryQuotaUsedDay = today;
                   state.memoryQuotaUsed = 0;
@@ -2786,7 +2907,7 @@ function mount(ctx) {
               }
               if (sub === 'diagnostics') return { kind: 'success', text: JSON.stringify(publicDiagnostics(), null, 2) };
               if ((sub === 'reset' && parts[1] === 'core') || (sub === 'mood' && parts[1] === 'reset')) {
-                const fresh = defaultSessionState(id, config);
+                const fresh = defaultSessionState(id, sessionConfigFor(st));
                 st.core = fresh.core; st.bridge = null; st.lastOutput = null; st.activeEffects = [];
                 st.updatedAt = Date.now(); sessionCache.set(id, st); persistSessionState(id, st);
                 clearScientificTrace(id);
@@ -2795,7 +2916,7 @@ function mount(ctx) {
               if (sub === 'mood' || sub === 'verbose' || sub === 'schedule' || sub === 'status') {
                 const view = advancedStateView(id) || st;
                 const output = view.lastOutput || {};
-                if (sub === 'schedule') return { kind: 'success', text: formatScheduleText(mergedSchedule(id), 'today', Date.now(), config.timezone) || '暂无日程安排。' };
+                if (sub === 'schedule') return { kind: 'success', text: formatScheduleText(mergedSchedule(id), 'today', Date.now(), sessionConfigFor(view).timezone) || '暂无日程安排。' };
                 const intensities = output.intensities || {};
                 const mood = Object.entries(intensities).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 8).map(([key, value]) => `${key} ${(Number(value) * 100).toFixed(1)}%`).join('，');
                 const summary = `状态：${mood || '暂无情绪数据'}\n困倦度：${Number(output.sleepiness || 0).toFixed(2)}\n摩擦度：${Number(output.friction || 0).toFixed(2)}`;
@@ -2846,4 +2967,4 @@ export function apply(ctx) {
 }
 
 /** 仅供测试使用的内部工具（MOOD-V2 §5 测试要求；运行时不承诺稳定）。 */
-export const __test = {};
+export const __test = { sessionConfigFor, validateSessionScopedPatch, applySessionScopedConfigPatch };
