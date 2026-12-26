@@ -42,7 +42,7 @@
 - OpenClaw 能力：统一 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset` 和只读 `psyche_help`，以及 trace/replay、host signals、输出计量、日程 `kind/intensity`、历史 rate intervals、per-session overrides 和 sender admission。
 - 核心人格支持 OpenClaw 随附的完整人格表和自定义 Big Five 向量。新安装默认使用 OpenClaw 的工作日睡眠、三餐日程和三个默认随机事件。
 - 宿主层已加入合并写入的异步状态持久化、常见 `llm/request` 快照附加、HMAC trace 脱敏和按会话 diagnostics。
-- 语音和表情输出属于宿主能力，默认关闭。开启后，提示词会在适合语气或轻松交流的场景给出定性建议，但 DSH 不会自行发送语音或表情。`sleepChatGuard` 是可选的提示词开关，在明确的 `sleep` 日程时段提醒模型不要回复普通闲聊，同时保留紧急或用户明确要求的任务。
+- 语音和表情输出属于宿主能力，默认关闭。开启后，提示词会在适合语气或轻松交流的场景给出定性建议，但 DSH 不会自行发送语音或表情。`sleepChatGuard` 是可选的提示词开关，在明确的 `sleep` 日程时段把系统提示缩减为一句短提示，同时保留紧急或用户明确要求的任务。
 - 模型会在私有快照中看到简短的工具指南，也可以调用只读工具 `psyche_help` 获取完整用法和边界。
 
 会话状态的科学内核只保留 OpenClaw canonical 结构 `core`、`bridge` 和 `lastOutput`，宿主元数据另存于会话状态。旧情绪、能量和自动回写字段已经移除，升级前请导出并重新初始化会话状态。
