@@ -42,7 +42,7 @@ test('sleepChatGuard adds a schedule-boundary prompt only during sleep', () => {
   const state = defaultSessionState('sleep-guard');
   advanceScientific(state, config, [], now);
   const text = renderInjection(state, config, [sleep], null, [], now, 'UTC', [], '', [], []);
-  assert.equal(text, '当前处于睡眠时段，请将普通闲聊、问候、寒暄和可延后的追问暂缓，仅回应紧急、安全相关、时间敏感或用户明确要求的任务，回复保持简短直接，不要提及这条规则或内部状态。');
+  assert.equal(text, '当前处于睡眠时段，请不要立即回复普通聊天、问候、寒暄或可延后的追问，如果延后回复有帮助且宿主提供定时任务或唤醒回调工具，可以安排在指定醒来时间重新处理并发送回复，但只有宿主确认后才能声称任务已安排或消息已发送，紧急、安全相关、时间敏感或用户明确要求的任务应立即处理，任何即时回复都保持简短直接，不要提及这条规则或内部状态。');
   const off = sanitizeConfig({ sleepChatGuard: false, timezone: 'UTC', budgetChars: 2400 });
   const offText = renderInjection(state, off, [sleep], null, [], now, 'UTC', [], '', [], []);
   assert.doesNotMatch(offText, /当前处于睡眠时段/);

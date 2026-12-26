@@ -42,7 +42,7 @@
 - OpenClaw 能力：统一 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset` 和只读 `psyche_help`，以及 trace/replay、host signals、输出计量、日程 `kind/intensity`、历史 rate intervals、per-session overrides 和 sender admission。
 - 核心人格支持 OpenClaw 随附的完整人格表和自定义 Big Five 向量。新安装默认使用 OpenClaw 的工作日睡眠、三餐日程和三个默认随机事件。
 - 宿主层已加入合并写入的异步状态持久化、常见 `llm/request` 快照附加、HMAC trace 脱敏和按会话 diagnostics。
-- 语音和表情输出属于宿主能力，默认关闭。开启后，提示词会在适合语气或轻松交流的场景给出定性建议，但 DSH 不会自行发送语音或表情。日程条目与 OpenClaw 严格使用同一套 canonical `kind`，可选值是 `sleep`、`rest`、`work`、`exercise`、`meal`、`social`、`light` 和 `screen`。DSH 已移除旧 `type` 字段、旧别名以及按标题或速率推断类型的机制，遇到这些输入会拒绝。`sleepChatGuard` 是可选的提示词开关，在明确的 `sleep` 日程时段把整个提示词上下文替换成一句详细规则。这句话会暂缓普通闲聊、问候、寒暄和可延后的追问，同时保留紧急、安全相关、时间敏感和用户明确要求的任务。
+- 语音和表情输出属于宿主能力，默认关闭。开启后，提示词会在适合语气或轻松交流的场景给出定性建议，但 DSH 不会自行发送语音或表情。日程条目与 OpenClaw 严格使用同一套 canonical `kind`，可选值是 `sleep`、`rest`、`work`、`exercise`、`meal`、`social`、`light` 和 `screen`。DSH 已移除旧 `type` 字段、旧别名以及按标题或速率推断类型的机制，遇到这些输入会拒绝。`sleepChatGuard` 是可选的提示词开关，在明确的 `sleep` 日程时段把整个提示词上下文替换成一句详细规则。这句话会直说不要立即回复普通聊天，只有宿主提供并确认定时任务或唤醒回调工具时，才可以安排在醒来后回复。
 - 模型会在私有快照中看到简短的工具指南，也可以调用只读工具 `psyche_help` 获取完整用法和边界。
 
 会话状态的科学内核只保留 OpenClaw canonical 结构 `core`、`bridge` 和 `lastOutput`，宿主元数据另存于会话状态。旧情绪、能量和自动回写字段已经移除，升级前请导出并重新初始化会话状态。

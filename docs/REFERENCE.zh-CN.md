@@ -28,7 +28,7 @@ DSH 现在复用 OpenClaw 同源的 `Core + Bridge`。每次推进只调用一�
 - DSH 通过 Cordis 插件、HTTP 路由和设置面板接入。OpenClaw 通过原生 plugin API、hooks、commands 和 CLI 接入。
 - DSH 保留本地碎片记忆、情节记忆和聊天检索，同时注册与 OpenClaw 对齐的六个模型工具 `psyche_schedule`、`psyche_event`、`psyche_config`、`psyche_report`、`psyche_state_reset`、`psyche_help`。OpenClaw 的同名工具由原生工具注册器提供。
 - DSH 与 OpenClaw 现在使用完全相同且严格的日程字段。每条日程必须使用 `sleep`、`rest`、`work`、`exercise`、`meal`、`social`、`light`、`screen` 之一作为唯一的 canonical `kind`，可选 `intensity`。两边都会拒绝已移除的 DSH `type` 字段、旧别名、按标题推断和按 sleepiness rate 推断。时间推进会生成 OpenClaw 风格的历史 rate intervals，并在 cue onset 触发 PRC。
-- 当 `sleepChatGuard` 在 `kind=sleep` 时段开启，DSH 会把完整提示词上下文替换成一句话：`当前处于睡眠时段，请将普通闲聊、问候、寒暄和可延后的追问暂缓，仅回应紧急、安全相关、时间敏感或用户明确要求的任务，回复保持简短直接，不要提及这条规则或内部状态。` 受保护的请求不会保留日程、情绪或记忆块。
+- 当 `sleepChatGuard` 在 `kind=sleep` 时段开启，DSH 会把完整提示词上下文替换成一句话，直说不要立即回复普通聊天，只有宿主提供并确认定时任务或唤醒回调工具时，才可以安排醒来后回复。DSH 不会在没有宿主确认时声称任务已安排或消息已发送，受保护的请求也不会保留日程、情绪或记忆块。
 - DSH 已迁入 `traceEnabled`、确定性 trace replay、host signals、sender provenance、voice/sticker/media output rates、per-session core overrides、age modulation、initial sleepiness 和 assistant run 去重。
 - DSH 的白名单仍由插件面板管理。`trustHostSender` 只在宿主标记 `external_user` 且提供 sender id 时生效，不能替代宿主本身的身份校验。
 - `/psyche` 指令支持 `status`、`mood`、`verbose`、`schedule`、`diagnostics`、`trace`、`replay`、`reset core`、`mood reset`、`off`、`on` 和 `auto`。
