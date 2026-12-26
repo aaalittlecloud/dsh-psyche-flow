@@ -62,6 +62,14 @@ test('new sessions inherit explicit persona and random-event switches', () => {
   assert.equal(state.personaEnabled, false);
   assert.equal(state.randomEventsEnabled, false);
   assert.deepEqual(state.randomEvents, []);
+  assert.equal(state.personaSource, 'manual');
+});
+test('persona source is bounded and distinguishes generated character text from manual text', () => {
+  const generated = sanitizeSessionState({ sessionId: 'character-source', persona: '角色提示', personaSource: 'character' });
+  assert.equal(generated.personaSource, 'character');
+  assert.equal(generated.persona, '角色提示');
+  const manual = sanitizeSessionState({ sessionId: 'manual-source', persona: '自定义人格', personaSource: 'other' });
+  assert.equal(manual.personaSource, 'manual');
 });
 test('character prompt switch is opt-in and every bundled character has a bounded prompt', () => {
   const off = sanitizeConfig({});
@@ -80,6 +88,11 @@ test('character prompt switch is opt-in and every bundled character has a bounde
   }
   assert.equal(characterPromptFor('moderate'), '');
   assert.equal(characterPromptFor('not_a_persona'), '');
+});
+test('character prompting is a child of persona injection', () => {
+  const conflict = sanitizeConfig({ personaEnabled: false, characterPromptEnabled: true });
+  assert.equal(conflict.personaEnabled, false);
+  assert.equal(conflict.characterPromptEnabled, false);
 });
 test('sleep guard drops a composed character prompt before any persona text', () => {
   const now = Date.UTC(2026, 11, 21, 23, 30);

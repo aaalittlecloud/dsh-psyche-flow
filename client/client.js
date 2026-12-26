@@ -321,7 +321,7 @@ window.__ModuleLoader__.load({
         personaHint: '留空使用全局默认人格。',
         personaEnabledLabel: '启用人格注入',
         characterPromptEnabledLabel: '启用角色人格提示',
-        characterPromptHint: '仅对当前选中的内置角色人格生效。角色提示是可关闭的表达参考，不改变事实、安全或工具规则。',
+        characterPromptHint: '开启后会自动打开人格注入，并把当前内置角色提示填入人格输入框。已有自定义人格不会被覆盖，角色提示不改变事实、安全或工具规则。',
         savePersona: '保存人格',
         todayScheduleTitle: '日程表',
         nowBadge: (hhmm) => `现在 ${hhmm}`,
@@ -544,7 +544,7 @@ window.__ModuleLoader__.load({
         personaHint: 'Leave blank to use the global default persona.',
         personaEnabledLabel: 'Enable persona injection',
         characterPromptEnabledLabel: 'Enable character style prompt',
-        characterPromptHint: 'Applies only to the selected bundled character persona. It is an optional style reference and never changes facts, safety or tool rules.',
+        characterPromptHint: 'Enabling this also turns on persona injection and fills the persona field with the selected bundled character prompt. Existing custom text is preserved. It never changes facts, safety or tool rules.',
         savePersona: 'Save persona',
         todayScheduleTitle: 'Schedule',
         nowBadge: (hhmm) => `Now ${hhmm}`,
@@ -1140,6 +1140,7 @@ window.__ModuleLoader__.load({
       const [config, setConfig] = useState(null)
       const [sessions, setSessions] = useState([])
       const [state, setState] = useState(null)
+      const [characterPersona, setCharacterPersona] = useState({ id: '', prompt: '' })
       const [diagnostics, setDiagnostics] = useState({ toolLog: [], errors: [] })
       const [eventPreview, setEventPreview] = useState(null)
       const [memories, setMemories] = useState([])
@@ -1245,6 +1246,9 @@ window.__ModuleLoader__.load({
           if (body.config !== null && typeof body.config === 'object') setConfig(body.config)
           updateSessions(Array.isArray(body.sessions) ? body.sessions : [])
           setState(body.state !== null && typeof body.state === 'object' ? body.state : null)
+          setCharacterPersona(body.characterPersona !== null && typeof body.characterPersona === 'object'
+            ? { id: typeof body.characterPersona.id === 'string' ? body.characterPersona.id : '', prompt: typeof body.characterPersona.prompt === 'string' ? body.characterPersona.prompt : '' }
+            : { id: '', prompt: '' })
           setToday(body.today !== null && typeof body.today === 'object' ? body.today : null)
           setNow(body.now !== null && typeof body.now === 'object' ? body.now : null)
           setDiagnostics(body.diagnostics !== null && typeof body.diagnostics === 'object' ? body.diagnostics : { toolLog: [], errors: [] })
@@ -1723,7 +1727,8 @@ window.__ModuleLoader__.load({
         setBusy((b) => ({ ...b, persona: true }))
         ;(async () => {
           try {
-            await api('/session', { method: 'POST', body: JSON.stringify({ sessionId: id, patch: { personaEnabled: event.target.checked } }) })
+            const enabled = event.target.checked === true
+            await api('/session', { method: 'POST', body: JSON.stringify({ sessionId: id, patch: enabled ? { personaEnabled: true } : { personaEnabled: false, characterPromptEnabled: false } }) })
             await refresh()
           } catch (cause) {
             setMsgs((m) => ({ ...m, persona: { ok: '', err: localizeError(cause) } }))
@@ -1736,10 +1741,14 @@ window.__ModuleLoader__.load({
       const onCharacterPromptEnabled = (event) => {
         const id = selectedRef.current
         if (id === '') return
+        const enabled = event.target.checked === true
+        if (enabled && String(personaForm).trim() === '' && characterPersona.prompt !== '') {
+          setPersonaForm(characterPersona.prompt)
+        }
         setBusy((b) => ({ ...b, persona: true }))
         ;(async () => {
           try {
-            await api('/session', { method: 'POST', body: JSON.stringify({ sessionId: id, patch: { characterPromptEnabled: event.target.checked } }) })
+            await api('/session', { method: 'POST', body: JSON.stringify({ sessionId: id, patch: { characterPromptEnabled: enabled, ...(enabled ? { personaEnabled: true } : {}) } }) })
             await refresh()
           } catch (cause) {
             setMsgs((m) => ({ ...m, persona: { ok: '', err: localizeError(cause) } }))

@@ -29,7 +29,7 @@ The personality vector adjusts expression and appraisal tendencies. It does not 
 
 These are interpretable directional tendencies, not a measurement or diagnosis of a real person.
 
-Basic persona presets provide directional Big Five values. DSH also bundles optional, presentation-only character prompts for character IDs. Enable `characterPromptEnabled` in the session settings to add one. The prompt is a bounded style reference, not an identity claim, psychological assessment, source of facts or collection of character lines. It never overrides the task, safety, privacy, tool or sleep rules.
+Basic persona presets provide directional Big Five values. DSH also bundles optional, presentation-only character prompts for character IDs. Enabling `characterPromptEnabled` also enables persona injection and fills an empty persona field with the current character prompt. Turning persona injection off also turns the character prompt off. The prompt is a bounded style reference, not an identity claim, psychological assessment, source of facts or collection of character lines. It never overrides the task, safety, privacy, tool or sleep rules.
 
 ## Features
 
