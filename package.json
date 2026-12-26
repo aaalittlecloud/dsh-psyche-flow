@@ -1,6 +1,6 @@
 {
   "name": "dsh-psyche-flow",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "description": "Scientific emotional state, relationship and memory core for DeepSeek Harness.",
   "type": "module",
   "main": "index.js",

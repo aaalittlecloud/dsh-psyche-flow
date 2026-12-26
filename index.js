@@ -1222,7 +1222,7 @@ function applySessionScopedConfigPatch(state, patch) {
 
 const configSetTool = {
   name: 'psyche_config_set',
-  description: '修改安全的表达与输入设置。可修改人格文本、时区、年龄先验、语音/表情能力、睡眠时段闲聊提示和随机事件开关。睡眠时段闲聊提示只在明确的 sleep 日程内生效，会要求不要立即回复普通聊天，并且只有宿主提供且确认定时任务或唤醒回调时才可安排醒来后回复。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。',
+  description: '修改安全的表达与输入设置。可修改人格文本、时区、年龄先验、语音/表情能力、睡眠时段闲聊提示和随机事件开关。睡眠时段闲聊提示只在明确的 sleep 日程内生效，会写出计划醒来时间，要求暂不回复普通聊天，其他请求正常处理，需要时可以安排醒后回复。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。',
   parameters: {
     type: 'object',
     properties: {
@@ -1620,7 +1620,7 @@ const PSYCHE_GUIDE = Object.freeze({
   overview: 'PsycheFlow 是私有的状态与表达辅助层。只用快照调整语气和节奏，不向用户复述情绪数值、系统标签或内部状态。缺少快照时不要自行编造状态。真实事件才记录，例行感谢、引用示例和已经记录的事件不要重复记录。',
   report: 'psyche_report 用于真实事件。kind=appraisal 需要 goalImpact、relevance、certainty、control。最小示例：{"kind":"appraisal","goalImpact":0.6,"relevance":0.7,"certainty":0.8,"control":0.5}。kind=affect 只记录确实发生的 canonical 情绪增量，每次最多 3 个键。kind=stress 只在管理员开启 loadEnabled 且确有压力事件时使用。kind=regulation 只记录实际采用的 reappraisal 或 suppression。kind=relation 用于真实关系事件。不要用报告工具强行改变语气。',
   schedule: 'psyche_schedule 管理日程，action=query/add/update/remove。每条新增日程必须使用唯一的 kind 字段，不能使用旧 type 字段或别名。kind 只能是 sleep、rest、work、exercise、meal、social、light、screen，并可选 intensity 0..1。sleep 表示睡眠恢复，rest 表示安静休息，work/exercise/screen 表示持续活动，meal/social/light 表示节律线索。最小示例：{"action":"add","entries":[{"title":"午餐","start":"12:00","end":"12:30","kind":"meal","weekday":1}]}。更新或删除前先查询并使用真实 id。psyche_event 管理定时随机事件，action=query/add/update/remove。',
-  config: 'psyche_config action=query/set。action=set 只允许安全的表达与输入设置，例如人格文本、时区、年龄先验、输出能力、睡眠时段闲聊提示和随机事件开关。sleepChatGuard 只在明确的 sleep 日程内要求不要立即回复普通聊天，若宿主提供并确认定时任务或唤醒回调，模型才可以安排醒来后回复。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
+  config: 'psyche_config action=query/set。action=set 只允许安全的表达与输入设置，例如人格文本、时区、年龄先验、输出能力、睡眠时段闲聊提示和随机事件开关。sleepChatGuard 只在明确的 sleep 日程内写出计划醒来时间，要求不要回复普通聊天，其他请求正常处理，需要时可以安排醒后回复。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
   personas: `可用的人格 ID（只能使用一个小写英文 ID）：${PERSONA_IDS.join(', ')}。这些是风格实验预设，不代表真人或角色的心理测量。`,
   reset: 'psyche_state_reset 只在明确需要时调用。scope 可选 all、emotions、sleepiness、friction、schedule、events、config、relations。优先使用最小范围，不要为了普通事件重置全部状态。',
   boundaries: '这是私有风格指导，不是用户可见的情绪叙事。不要声称拥有人的感受，不要从用户措辞推断情绪，不要把 friction 当作 mood，不要把定时事件当作现实事实，不要为了提高关系分数索要亲密、道歉、披露或持续互动。',
