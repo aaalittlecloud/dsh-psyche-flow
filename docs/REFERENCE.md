@@ -15,7 +15,7 @@ The persisted session stores `core` for logits, Process-S pressure `S`, friction
 The upgrade path does not migrate legacy affect distributions or event fields. Export data and initialize sessions again. Random events use `emotionDelta` directly.
 
 The core personality accepts every id in the bundled OpenClaw persona table, including literary and AI character presets, plus a complete custom Big Five vector. Unknown ids fall back to `moderate` during configuration sanitization. The default schedule contains weekday sleep and meal windows, and the default random events are `good-sleep`, `nightmare` and `small-joy` with the OpenClaw values.
-Bundled personas are numeric direction presets only. They do not include persona prompts, role instructions or character lines.
+Basic bundled personas are numeric direction presets. Character IDs additionally have optional presentation-only prompts. Set `characterPromptEnabled` to inject the selected character's style reference. These prompts are bounded expression guidance, never identity claims, psychological measurements, facts, long quotations or replacements for task, safety, privacy, tool or sleep rules. Basic IDs and custom vectors never receive a character prompt.
 
 ## Remaining differences from OpenClaw
 

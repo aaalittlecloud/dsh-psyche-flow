@@ -7,7 +7,6 @@ import { trustChart } from '../website/trust-chart.mjs';
 import { PERSONAS, PERSONA_GROUPS } from '../lib/persona.mjs';
 
 const read = path => readFile(path, 'utf8');
-const { version } = JSON.parse(await read('package.json'));
 
 const theme = await read('website/theme.js');
 const common = await read('website/theme.css');
@@ -70,7 +69,7 @@ function personaDirectory(lang) {
     .sort((a, b) => a.localeCompare(b, lang, { sensitivity: 'base' }));
   const rows = [];
   for (let i = 0; i < names.length; i += columns) rows.push(`<tr>${names.slice(i, i + columns).map(name => `<td>${esc(name)}</td>`).join('')}</tr>`);
-  return `<section class="persona-directory glass" aria-labelledby="persona-directory-title"><div class="directory-heading"><div><div class="eyebrow">${en ? 'A familiar starting set' : '先从熟悉的人格开始'}</div><h3 id="persona-directory-title">${en ? 'Featured personas.' : '精选人格。'}</h3></div><p>${en ? 'This larger set shows familiar names only. The full catalog remains in the reference and bundled skill. Personas provide Big Five direction presets, never persona prompts or character lines.' : '这里展示一组更丰富的熟悉人格名称。完整列表保留在参考文档和随包技能中。人格只提供 Big Five 方向预设，不提供人格提示词或角色台词。'}</p></div><div class="persona-table-scroll"><table class="persona-directory-table"><caption>${en ? 'Featured personas · names only' : '精选人格 · 仅显示名称'}</caption><tbody>${rows.join('')}</tbody></table></div><p class="directory-note">${en ? 'The values behind these names are engineering presets. See the full catalog for every available id and vector.' : '这些名称背后是工程预设。完整人格 ID 和向量请查看全部列表。'}</p><a class="more" href="https://github.com/aaalittlecloud/dsh-psyche-flow/blob/main/docs/REFERENCE{{.zh-CN.md#16-人格|.md#16-personality}}">${en ? 'See the full persona list' : '查看完整人格列表'} ↗</a></section>`;
+  return `<section class="persona-directory glass" aria-labelledby="persona-directory-title"><div class="directory-heading"><div><div class="eyebrow">${en ? 'A familiar starting set' : '先从熟悉的人格开始'}</div><h3 id="persona-directory-title">${en ? 'Featured personas.' : '精选人格。'}</h3></div><p>${en ? 'This larger set shows familiar names only. The full catalog remains in the reference and bundled skill. Basic personas provide Big Five direction presets. Character style prompts are optional, explicit DSH settings and bounded expression guidance.' : '这里展示一组更丰富的熟悉人格名称。完整列表保留在参考文档和随包技能中。基础人格只提供 Big Five 方向，角色提示需要在 DSH 设置中显式开启，并且只作为受边界约束的表达参考。'}</p></div><div class="persona-table-scroll"><table class="persona-directory-table"><caption>${en ? 'Featured personas · names only' : '精选人格 · 仅显示名称'}</caption><tbody>${rows.join('')}</tbody></table></div><p class="directory-note">${en ? 'The values behind these names are engineering presets. See the full catalog for every available id and vector.' : '这些名称背后是工程预设。完整人格 ID 和向量请查看全部列表。'}</p><a class="more" href="https://github.com/aaalittlecloud/dsh-psyche-flow/blob/main/docs/REFERENCE{{.zh-CN.md#16-人格|.md#16-personality}}">${en ? 'See the full persona list' : '查看完整人格列表'} ↗</a></section>`;
 }
 for (const lab of [false]) {
   const dir = lab ? 'website/lab' : 'website';
@@ -89,8 +88,8 @@ for (const lab of [false]) {
       bundle:true, write:false, platform:'browser', target:'es2022', minify:true, legalComments:'none',
     });
     const page = template.replace('<!-- PERSONA_DIRECTORY -->', () => personaDirectory(lang))
-      .replace('/* SWITCH */',toggle).replace('{{lang}}',lang)
-      .replace('{{version}}',version).replace(/\{\{([^|{}]+)\|([^{}]+)\}\}/g,(_,zh,english)=>en ? english : zh);
+      .replace('/* SWITCH */', toggle).replace('{{lang}}', lang)
+      .replace(/\{\{([^|{}]+)\|([^{}]+)\}\}/g, (_, zh, english) => en ? english : zh);
     if (page.includes('{{')) throw new Error('Incomplete translation');
     const html = page.replace('/* CSS */',()=>style+'\n'+common)
       .replace('/* THEME */',()=>theme)
@@ -100,7 +99,7 @@ for (const lab of [false]) {
 }
 
 // Preserve previously published English bookmarks, including #research.
-for (const [old, target] of [['en','index'], ['lab-en','lab']]) {
+for (const [old, target] of [['en', 'index']]) {
   const redirect = `<!doctype html><html lang="en"><meta charset="utf-8"><title>PsycheFlow</title>
 <script>location.replace('./${target}.html'+location.search+location.hash)</script>
 <a href="./${target}.html">PsycheFlow</a></html>`;

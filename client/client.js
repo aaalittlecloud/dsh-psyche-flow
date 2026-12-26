@@ -320,6 +320,8 @@ window.__ModuleLoader__.load({
         personaTitle: '人格设定',
         personaHint: '留空使用全局默认人格。',
         personaEnabledLabel: '启用人格注入',
+        characterPromptEnabledLabel: '启用角色人格提示',
+        characterPromptHint: '仅对当前选中的内置角色人格生效。角色提示是可关闭的表达参考，不改变事实、安全或工具规则。',
         savePersona: '保存人格',
         todayScheduleTitle: '日程表',
         nowBadge: (hhmm) => `现在 ${hhmm}`,
@@ -541,6 +543,8 @@ window.__ModuleLoader__.load({
         personaTitle: 'Persona',
         personaHint: 'Leave blank to use the global default persona.',
         personaEnabledLabel: 'Enable persona injection',
+        characterPromptEnabledLabel: 'Enable character style prompt',
+        characterPromptHint: 'Applies only to the selected bundled character persona. It is an optional style reference and never changes facts, safety or tool rules.',
         savePersona: 'Save persona',
         todayScheduleTitle: 'Schedule',
         nowBadge: (hhmm) => `Now ${hhmm}`,
@@ -1729,6 +1733,22 @@ window.__ModuleLoader__.load({
         })()
       }
 
+      const onCharacterPromptEnabled = (event) => {
+        const id = selectedRef.current
+        if (id === '') return
+        setBusy((b) => ({ ...b, persona: true }))
+        ;(async () => {
+          try {
+            await api('/session', { method: 'POST', body: JSON.stringify({ sessionId: id, patch: { characterPromptEnabled: event.target.checked } }) })
+            await refresh()
+          } catch (cause) {
+            setMsgs((m) => ({ ...m, persona: { ok: '', err: localizeError(cause) } }))
+          } finally {
+            setBusy((b) => ({ ...b, persona: false }))
+          }
+        })()
+      }
+
       const saveDecay = () => {
         setMsgs((m) => ({ ...m, decay: { ok: '', err: '情绪衰减参数属于 canonical core 配置。' } }))
       }
@@ -2070,6 +2090,10 @@ window.__ModuleLoader__.load({
                   h('input', { name: 'pf-persona-enabled', type: 'checkbox', checked: state?.personaEnabled !== false, disabled: busy.persona === true, onChange: onPersonaEnabled }),
                   copy.personaEnabledLabel,
                 ),
+                h('label', { key: 'character-toggle', className: 'pf-cfg__toggle' },
+                  h('input', { name: 'pf-character-persona-enabled', type: 'checkbox', checked: state?.characterPromptEnabled === true, disabled: busy.persona === true, onChange: onCharacterPromptEnabled }),
+                  copy.characterPromptEnabledLabel,
+                ),
                 h('textarea', { key: 'area', name: 'pf-persona', className: 'pf-cfg__area', rows: 4, maxLength: 2000, placeholder: typeof config?.persona === 'string' && config.persona !== '' ? config.persona : DEFAULT_PERSONA, 'aria-label': copy.personaTitle, value: personaForm, disabled: busy.persona === true || state?.personaEnabled === false, onChange: (e) => { setPersonaForm(e.target.value); markDirty('persona', true) } }),
                 h('div', { key: 'count', className: 'pf-cfg__actions' },
                   h('span', { className: 'pf-cfg__count' }, `${[...personaForm].length} / 2000`),
@@ -2079,6 +2103,7 @@ window.__ModuleLoader__.load({
                 ),
               ],
           h('p', { className: 'pf-cfg__hint' }, copy.personaHint),
+          h('p', { className: 'pf-cfg__hint' }, copy.characterPromptHint),
         ),
 
         /* memory */

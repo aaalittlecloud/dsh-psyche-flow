@@ -73,6 +73,7 @@ import { advanceScientific, getScientificTrace, clearScientificTrace, verifyScie
 import { extractOutputs } from './lib/output-adapters.mjs';
 import { hostSignalInputs, partitionSignals, signalDose } from './lib/host-signals.mjs';
 import { isPersonaInput, PERSONA_IDS } from './lib/persona.mjs';
+import { characterPromptFor } from './lib/character-prompts.mjs';
 import { AgentStateStore, createJsonFileBackend } from './lib/state-store.mjs';
 import { createAgentDiagnostics } from './lib/diagnostics.mjs';
 import { FLOW_OPEN_TAG, RunSnapshots, attachRequestPayload, requestContextOf, snapshotText } from './lib/request-injection.mjs';
@@ -320,6 +321,7 @@ function getSessionState(sessionId) {
   let state = loadSessionState(sessionId);
   if (!state || typeof state !== 'object') state = defaultSessionState(sessionId, config);
   if (state.personaEnabled === undefined) state.personaEnabled = config?.personaEnabled !== false;
+  if (state.characterPromptEnabled === undefined) state.characterPromptEnabled = config?.characterPromptEnabled === true;
   if (state.randomEvents === undefined && Array.isArray(config?.randomEvents)) state.randomEvents = config.randomEvents.map((event) => ({ ...event }));
   if (state.randomEventsEnabled === undefined) state.randomEventsEnabled = config?.randomEventsEnabled === true;
   sessionCache.set(sessionId, state);
@@ -352,6 +354,23 @@ function runContextFor(value, sessionId) {
 function framedInjection(text) {
   const budget = Number.isFinite(Number(config?.budgetChars)) ? Number(config.budgetChars) : 2400;
   return snapshotText(text, Math.max(200, budget));
+}
+
+/** Return the selected bundled character id, if the effective session config has one. */
+function activeCharacterPersonaId(state) {
+  const overrides = state && state.overrides && typeof state.overrides === 'object' ? state.overrides : {};
+  const nested = overrides.core && typeof overrides.core === 'object' ? overrides.core : {};
+  // An explicit personality vector or basic id must clear any stale personaId
+  // left by an older session patch. Only fall back to the stored id when no
+  // personality override exists.
+  const personalityOverride = overrides.personality
+    ?? overrides.persona
+    ?? nested.personality
+    ?? nested.persona;
+  const candidate = personalityOverride !== undefined
+    ? personalityOverride
+    : (overrides.personaId ?? nested.personaId ?? config?.core?.personaId);
+  return typeof candidate === 'string' ? candidate.trim() : '';
 }
 
 function advancedStateView(sessionId) {
@@ -463,6 +482,16 @@ function provider(assembly) {
     // 7. 组装注入块并记录诊断（MOOD-V2：心情行由 lib 内部按 emotions 渲染；
     //    PERSONA-HARDEN：人格段作为 parts 第一位传入，占预算 ≤50%；
     //    会话人格优先，未设置时回退全局 config.persona；情节记忆两段由 lib 渲染）。
+    const freePersona = state.personaEnabled === true
+      ? `${((typeof state.persona === 'string' && state.persona.trim()) || config.persona)}${(() => { const rel = expressionFor(state.bridge?.activePartnerId && state.bridge?.relations ? state.bridge.relations[state.bridge.activePartnerId] : undefined); return rel ? `
+关系提示：表达风格=${rel.style}，披露层级=${rel.disclosure}，包容表达=${rel.inclusive ? '可用' : '谨慎'}。` : ''; })()}`
+      : '';
+    // Character style is optional and presentation-only. It is placed before
+    // the free-form persona so the render budget preserves its safety frame.
+    const characterPersona = state.characterPromptEnabled === true
+      ? characterPromptFor(activeCharacterPersonaId(state))
+      : '';
+    const personaText = [characterPersona, freePersona].filter((value) => value !== '').join('\n\n');
     const injection = renderInjection(
       state,
       config,
@@ -472,10 +501,7 @@ function provider(assembly) {
       now,
       config.timezone,
       recalled,
-      state.personaEnabled === true
-        ? `${((typeof state.persona === 'string' && state.persona.trim()) || config.persona)}${(() => { const rel = expressionFor(state.bridge?.activePartnerId && state.bridge?.relations ? state.bridge.relations[state.bridge.activePartnerId] : undefined); return rel ? `
-关系提示：表达风格=${rel.style}，披露层级=${rel.disclosure}，包容表达=${rel.inclusive ? '可用' : '谨慎'}。` : ''; })()}`
-        : '',
+      personaText,
       state.episodes,
       recalledEpisodes,
     );
@@ -1175,8 +1201,8 @@ const eventQueryTool = {
 // Model-facing configuration is deliberately limited to safe presentation and
 // input settings. Scientific constants stay in host/admin configuration so a
 // model cannot tune the experiment to fit the current conversation.
-const CONFIG_ALLOWED_KEYS = ['persona', 'personaEnabled', 'timezone', 'age', 'voiceOutput', 'stickersOutput', 'sleepChatGuard', 'randomEventsEnabled', 'randomEvents'];
-const SESSION_SCOPED_CONFIG_KEYS = ['persona', 'personaEnabled', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
+const CONFIG_ALLOWED_KEYS = ['persona', 'personaEnabled', 'characterPromptEnabled', 'timezone', 'age', 'voiceOutput', 'stickersOutput', 'sleepChatGuard', 'randomEventsEnabled', 'randomEvents'];
+const SESSION_SCOPED_CONFIG_KEYS = ['persona', 'personaEnabled', 'characterPromptEnabled', 'age', 'voiceOutput', 'stickersOutput', 'randomEventsEnabled', 'randomEvents'];
 
 function validatePersonalityPatch(value, field = 'personality') {
   if (!isPersonaInput(value)) return `${field} 必须是有效的人格 ID 或完整 Big Five 向量`;
@@ -1207,6 +1233,7 @@ function applySessionScopedConfigPatch(state, patch) {
   for (const [key, value] of Object.entries(patch)) {
     if (key === 'persona' && typeof value === 'string') state.persona = [...value.trim()].slice(0, 2000).join('');
     else if (key === 'personaEnabled' && typeof value === 'boolean') state.personaEnabled = value;
+    else if (key === 'characterPromptEnabled' && typeof value === 'boolean') state.characterPromptEnabled = value;
     else if (key === 'randomEventsEnabled' && typeof value === 'boolean') state.randomEventsEnabled = value;
     else if (key === 'randomEvents' && Array.isArray(value)) state.randomEvents = sanitizeEvents(value);
     else if (['core', 'personality', 'dynamics', 'affect', 'sleep', 'friction', 'initialSleepiness', 'age', 'voiceOutput', 'stickersOutput'].includes(key)) {
@@ -1222,7 +1249,7 @@ function applySessionScopedConfigPatch(state, patch) {
 
 const configSetTool = {
   name: 'psyche_config_set',
-  description: '修改安全的表达与输入设置。可修改人格文本、时区、年龄先验、语音/表情能力、睡眠时段闲聊提示和随机事件开关。睡眠时段闲聊提示只在明确的 sleep 日程内生效，会写出计划醒来时间，要求暂不回复普通聊天，其他请求正常处理，需要时可以安排醒后回复。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。',
+  description: '修改安全的表达与输入设置。可修改人格文本、人格注入开关、角色人格提示开关、时区、年龄先验、语音/表情能力、睡眠时段闲聊提示和随机事件开关。角色人格提示仅对内置角色 ID 生效，是可关闭的风格参考，不改变事实、安全或工具规则。睡眠时段闲聊提示只在明确的 sleep 日程内生效，会写出计划醒来时间，要求暂不回复普通聊天，其他请求正常处理，需要时可以安排醒后回复。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。',
   parameters: {
     type: 'object',
     properties: {
@@ -1233,7 +1260,7 @@ const configSetTool = {
       },
       patch: {
         type: 'object',
-        description: '要修改的安全字段（persona/personaEnabled/timezone/age/voiceOutput/stickersOutput/sleepChatGuard/randomEvents*）；实验参数会被拒绝并在结果中提示',
+        description: '要修改的安全字段（persona/personaEnabled/characterPromptEnabled/timezone/age/voiceOutput/stickersOutput/sleepChatGuard/randomEvents*）；实验参数会被拒绝并在结果中提示',
       },
     },
     required: ['patch'],
@@ -1350,12 +1377,17 @@ const configQueryTool = {
   async execute() {
     try {
       const personaEnabled = config.personaEnabled === true;
+      const currentSession = toolSessionId !== '' ? getSessionState(toolSessionId) : null;
+      const characterPromptEnabled = currentSession
+        ? currentSession.characterPromptEnabled === true
+        : config.characterPromptEnabled === true;
       const persona = typeof config.persona === 'string' && config.persona !== '' ? config.persona : '';
       const personaPreview = persona === '' ? '' : `（${[...persona].slice(0, 40).join('')}${[...persona].length > 40 ? '…' : ''}）`;
       const corePersonality = config.core?.personality;
       const coreLabel = config.core?.personaId || (typeof corePersonality === 'string' ? corePersonality : (corePersonality && typeof corePersonality === 'object' ? 'custom vector' : 'moderate'));
       const lines = [
         `人格：${personaEnabled ? '开启' : '关闭'}${personaEnabled ? personaPreview : ''}`,
+        `角色人格提示：${characterPromptEnabled ? '开启（仅对内置角色 ID 生效）' : '关闭'}`,
         `核心人格：${coreLabel}`,
 
         `随机事件：${config.randomEventsEnabled === true ? '开启' : '关闭'}，共 ${Array.isArray(config.randomEvents) ? config.randomEvents.length : 0} 个`,
@@ -1620,8 +1652,8 @@ const PSYCHE_GUIDE = Object.freeze({
   overview: 'PsycheFlow 是私有的状态与表达辅助层。只用快照调整语气和节奏，不向用户复述情绪数值、系统标签或内部状态。缺少快照时不要自行编造状态。真实事件才记录，例行感谢、引用示例和已经记录的事件不要重复记录。',
   report: 'psyche_report 用于真实事件。kind=appraisal 需要 goalImpact、relevance、certainty、control。最小示例：{"kind":"appraisal","goalImpact":0.6,"relevance":0.7,"certainty":0.8,"control":0.5}。kind=affect 只记录确实发生的 canonical 情绪增量，每次最多 3 个键。kind=stress 只在管理员开启 loadEnabled 且确有压力事件时使用。kind=regulation 只记录实际采用的 reappraisal 或 suppression。kind=relation 用于真实关系事件。不要用报告工具强行改变语气。',
   schedule: 'psyche_schedule 管理日程，action=query/add/update/remove。每条新增日程必须使用唯一的 kind 字段，不能使用旧 type 字段或别名。kind 只能是 sleep、rest、work、exercise、meal、social、light、screen，并可选 intensity 0..1。sleep 表示睡眠恢复，rest 表示安静休息，work/exercise/screen 表示持续活动，meal/social/light 表示节律线索。最小示例：{"action":"add","entries":[{"title":"午餐","start":"12:00","end":"12:30","kind":"meal","weekday":1}]}。更新或删除前先查询并使用真实 id。psyche_event 管理定时随机事件，action=query/add/update/remove。',
-  config: 'psyche_config action=query/set。action=set 只允许安全的表达与输入设置，例如人格文本、时区、年龄先验、输出能力、睡眠时段闲聊提示和随机事件开关。sleepChatGuard 只在明确的 sleep 日程内写出计划醒来时间，要求不要回复普通聊天，其他请求正常处理，需要时可以安排醒后回复。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
-  personas: `可用的人格 ID（只能使用一个小写英文 ID）：${PERSONA_IDS.join(', ')}。这些是风格实验预设，不代表真人或角色的心理测量。`,
+  config: 'psyche_config action=query/set。action=set 只允许安全的表达与输入设置，例如人格文本、人格注入开关、角色人格提示开关、时区、年龄先验、输出能力、睡眠时段闲聊提示和随机事件开关。角色人格提示只对内置角色 ID 生效，是可关闭的表现层参考，不改变事实、安全或工具规则。sleepChatGuard 只在明确的 sleep 日程内写出计划醒来时间，要求不要回复普通聊天，其他请求正常处理，需要时可以安排醒后回复。科学动力学、睡眠常数、摩擦常数、初始睡眠压力和记忆预算只能由宿主管理员设置。人格 ID 必须使用闭合表中的小写英文 ID，自定义人格必须提供完整五维向量。白名单和管理员开关由宿主管理。',
+  personas: `可用的人格 ID（只能使用一个小写英文 ID）：${PERSONA_IDS.join(', ')}。基础人格和角色人格首先都是 Big Five 风格实验预设。开启 characterPromptEnabled 后，只有角色人格才会附带独立的风格提示；它不代表真人或角色的心理测量，也不能覆盖事实、安全、用户意图或工具规则。`,
   reset: 'psyche_state_reset 只在明确需要时调用。scope 可选 all、emotions、sleepiness、friction、schedule、events、config、relations。优先使用最小范围，不要为了普通事件重置全部状态。',
   boundaries: '这是私有风格指导，不是用户可见的情绪叙事。不要声称拥有人的感受，不要从用户措辞推断情绪，不要把 friction 当作 mood，不要把定时事件当作现实事实，不要为了提高关系分数索要亲密、道歉、披露或持续互动。',
 });
@@ -2167,6 +2199,7 @@ async function handleSession(_ctx, request) {
   }
   if (typeof patch.persona === 'string') { state.persona = [...patch.persona.trim()].slice(0, 2000).join(''); touched = true; }
   if (typeof patch.personaEnabled === 'boolean') { state.personaEnabled = patch.personaEnabled; touched = true; }
+  if (typeof patch.characterPromptEnabled === 'boolean') { state.characterPromptEnabled = patch.characterPromptEnabled; touched = true; }
   if (typeof patch.randomEventsEnabled === 'boolean') { state.randomEventsEnabled = patch.randomEventsEnabled; touched = true; }
   if (patch.randomEvents !== undefined) {
     if (!Array.isArray(patch.randomEvents) || patch.randomEvents.length > 50) return badRequest('session-invalid', 'randomEvents 必须是最多 50 项的数组');

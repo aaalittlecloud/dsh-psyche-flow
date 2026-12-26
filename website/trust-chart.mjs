@@ -2,8 +2,8 @@ import { gateRelations } from '../lib/openclaw-relation.mjs';
 
 const DAY = 86_400_000;
 
-/** Render the 60-day relationship experiment used by the DSH relation core. */
-export function trustChart() {
+/** Return the deterministic 60-day relationship series used by the homepage. */
+export function relationshipStudy() {
   const series = (repair) => {
     const start = Date.UTC(2026, 0, 1, 23);
     const partnerId = 'P01';
@@ -24,12 +24,24 @@ export function trustChart() {
     for (let day = 0; day <= 60; day += 1) {
       const now = start + day * DAY;
       relations = gateRelations(schedule[day] ? [schedule[day]] : [], relations, partnerId, now, {}).relations;
-      points.push({ x: day * 600 / 60, value: relations[partnerId]?.trust ?? 0 });
+      const relation = relations[partnerId] ?? {};
+      points.push({
+        day,
+        x: day * 600 / 60,
+        value: relation.trust ?? 0,
+        trust: relation.trust ?? 0,
+        closeness: relation.closeness ?? 0,
+        strain: relation.strain ?? 0,
+      });
     }
     return points;
   };
-  const routine = series(false);
-  const repaired = series(true);
+  return { routine: series(false), repaired: series(true) };
+}
+
+/** Render the 60-day relationship experiment used by the DSH relation core. */
+export function trustChart() {
+  const { routine, repaired } = relationshipStudy();
   const y = (value) => 100 * (1 - Math.max(0, Math.min(1, value)));
   const stepPath = (points) => {
     if (!points.length) return '';
